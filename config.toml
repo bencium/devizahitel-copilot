@@ -1,0 +1,41 @@
+[matching.semantic_weights]
+fx_keyword = 0.15
+transparency_keyword = 0.2
+legal_keyword = 0.1
+
+[matching.precedent_strength]
+base = 0.5
+recent_years = 2
+mid_years = 5
+older_years = 10
+bonus_recent = 0.3
+bonus_mid = 0.2
+bonus_old = 0.1
+bonus_cjeu = 0.4
+bonus_national = 0.2
+citation_high_threshold = 100
+citation_mid_threshold = 50
+citation_low_threshold = 10
+citation_bonus_high = 0.2
+citation_bonus_mid = 0.1
+citation_bonus_low = 0.05
+
+[matching.criticality]
+base = 0.3
+fx_base = 0.8
+fx_no_warning_bonus = 0.2
+transparency_no_inform = 0.9
+unilateral_bonus = 0.3
+bank_discretion_bonus = 0.2
+
+[matching.keyword_bonus]
+fx = 0.1
+legal = 0.05
+transparency = 0.08
+cap = 0.5
+
+[matching.similarity_explanation]
+excellent = 0.8
+good = 0.6
+moderate = 0.4
+weak = 0.2

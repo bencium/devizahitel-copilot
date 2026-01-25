@@ -1,9 +1,46 @@
-use sqlx::{SqlitePool, Result};
+use sqlx::{sqlite::SqliteRow, Row, SqlitePool, Result};
 use uuid::Uuid;
 use crate::models::Document;
+use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
+
+fn parse_datetime(value: &str) -> DateTime<Utc> {
+    if value.is_empty() {
+        return Utc::now();
+    }
+    if let Ok(dt) = DateTime::parse_from_rfc3339(value) {
+        return dt.with_timezone(&Utc);
+    }
+    if let Ok(naive) = NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S") {
+        return Utc.from_utc_datetime(&naive);
+    }
+    Utc::now()
+}
+
+fn map_document(row: &SqliteRow) -> Document {
+    let id_str: String = row.try_get("id").unwrap_or_default();
+    let created_at_str: String = row.try_get("created_at").unwrap_or_default();
+    let updated_at_str: String = row.try_get("updated_at").unwrap_or_default();
+
+    Document {
+        id: Uuid::parse_str(&id_str).unwrap_or_else(|_| Uuid::nil()),
+        filename: row.try_get("filename").unwrap_or_default(),
+        content_type: row.try_get("content_type").unwrap_or_default(),
+        file_size: row.try_get("file_size").unwrap_or(0),
+        original_text: row.try_get("original_text").unwrap_or(None),
+        extracted_text: row.try_get("extracted_text").unwrap_or(None),
+        document_type: row.try_get("document_type").unwrap_or_default(),
+        language: row.try_get("language").unwrap_or_default(),
+        client_id: row.try_get("client_id").unwrap_or(None),
+        case_reference: row.try_get("case_reference").unwrap_or(None),
+        processing_status: row.try_get("processing_status").unwrap_or_default(),
+        error_message: row.try_get("error_message").unwrap_or(None),
+        created_at: parse_datetime(&created_at_str),
+        updated_at: parse_datetime(&updated_at_str),
+    }
+}
 
 pub async fn insert_document(pool: &SqlitePool, document: Document) -> Result<Document> {
-    let row = sqlx::query!(
+    let row = sqlx::query(
         r#"
         INSERT INTO documents (
             id, filename, content_type, file_size, original_text, extracted_text,
@@ -12,67 +49,37 @@ pub async fn insert_document(pool: &SqlitePool, document: Document) -> Result<Do
         )
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
         RETURNING *
-        "#,
-        document.id,
-        document.filename,
-        document.content_type,
-        document.file_size,
-        document.original_text,
-        document.extracted_text,
-        document.document_type,
-        document.language,
-        document.client_id,
-        document.case_reference,
-        document.processing_status,
-        document.error_message,
-        document.created_at,
-        document.updated_at
+        "#
     )
+    .bind(document.id)
+    .bind(document.filename)
+    .bind(document.content_type)
+    .bind(document.file_size)
+    .bind(document.original_text)
+    .bind(document.extracted_text)
+    .bind(document.document_type)
+    .bind(document.language)
+    .bind(document.client_id)
+    .bind(document.case_reference)
+    .bind(document.processing_status)
+    .bind(document.error_message)
+    .bind(document.created_at)
+    .bind(document.updated_at)
     .fetch_one(pool)
     .await?;
 
-    Ok(Document {
-        id: row.id,
-        filename: row.filename,
-        content_type: row.content_type,
-        file_size: row.file_size,
-        original_text: row.original_text,
-        extracted_text: row.extracted_text,
-        document_type: row.document_type,
-        language: row.language,
-        client_id: row.client_id,
-        case_reference: row.case_reference,
-        processing_status: row.processing_status,
-        error_message: row.error_message,
-        created_at: row.created_at,
-        updated_at: row.updated_at,
-    })
+    Ok(map_document(&row))
 }
 
 pub async fn get_document_by_id(pool: &SqlitePool, id: Uuid) -> Result<Option<Document>> {
-    let row = sqlx::query!(
+    let row = sqlx::query(
         "SELECT * FROM documents WHERE id = $1",
-        id
     )
+    .bind(id)
     .fetch_optional(pool)
     .await?;
 
-    Ok(row.map(|r| Document {
-        id: r.id,
-        filename: r.filename,
-        content_type: r.content_type,
-        file_size: r.file_size,
-        original_text: r.original_text,
-        extracted_text: r.extracted_text,
-        document_type: r.document_type,
-        language: r.language,
-        client_id: r.client_id,
-        case_reference: r.case_reference,
-        processing_status: r.processing_status,
-        error_message: r.error_message,
-        created_at: r.created_at,
-        updated_at: r.updated_at,
-    }))
+    Ok(row.map(|r| map_document(&r)))
 }
 
 pub async fn get_documents(
@@ -85,40 +92,25 @@ pub async fn get_documents(
     let offset = offset.unwrap_or(0);
 
     let rows = if let Some(status_filter) = status {
-        sqlx::query!(
+        sqlx::query(
             "SELECT * FROM documents WHERE processing_status = $1 ORDER BY created_at DESC LIMIT $2 OFFSET $3",
-            status_filter,
-            limit as i64,
-            offset as i64
         )
+        .bind(status_filter)
+        .bind(limit as i64)
+        .bind(offset as i64)
         .fetch_all(pool)
         .await?
     } else {
-        sqlx::query!(
+        sqlx::query(
             "SELECT * FROM documents ORDER BY created_at DESC LIMIT $1 OFFSET $2",
-            limit as i64,
-            offset as i64
         )
+        .bind(limit as i64)
+        .bind(offset as i64)
         .fetch_all(pool)
         .await?
     };
 
-    Ok(rows.into_iter().map(|r| Document {
-        id: r.id,
-        filename: r.filename,
-        content_type: r.content_type,
-        file_size: r.file_size,
-        original_text: r.original_text,
-        extracted_text: r.extracted_text,
-        document_type: r.document_type,
-        language: r.language,
-        client_id: r.client_id,
-        case_reference: r.case_reference,
-        processing_status: r.processing_status,
-        error_message: r.error_message,
-        created_at: r.created_at,
-        updated_at: r.updated_at,
-    }).collect())
+    Ok(rows.into_iter().map(|r| map_document(&r)).collect())
 }
 
 pub async fn update_document_status(pool: &SqlitePool, id: Uuid, status: &str) -> Result<()> {
@@ -146,53 +138,23 @@ pub async fn update_document_text(pool: &SqlitePool, id: Uuid, extracted_text: &
 }
 
 pub async fn get_documents_by_client(pool: &SqlitePool, client_id: &str) -> Result<Vec<Document>> {
-    let rows = sqlx::query!(
+    let rows = sqlx::query(
         "SELECT * FROM documents WHERE client_id = $1 ORDER BY created_at DESC",
-        client_id
     )
+    .bind(client_id)
     .fetch_all(pool)
     .await?;
 
-    Ok(rows.into_iter().map(|r| Document {
-        id: r.id,
-        filename: r.filename,
-        content_type: r.content_type,
-        file_size: r.file_size,
-        original_text: r.original_text,
-        extracted_text: r.extracted_text,
-        document_type: r.document_type,
-        language: r.language,
-        client_id: r.client_id,
-        case_reference: r.case_reference,
-        processing_status: r.processing_status,
-        error_message: r.error_message,
-        created_at: r.created_at,
-        updated_at: r.updated_at,
-    }).collect())
+    Ok(rows.into_iter().map(|r| map_document(&r)).collect())
 }
 
 pub async fn get_documents_by_type(pool: &SqlitePool, document_type: &str) -> Result<Vec<Document>> {
-    let rows = sqlx::query!(
+    let rows = sqlx::query(
         "SELECT * FROM documents WHERE document_type = $1 ORDER BY created_at DESC",
-        document_type
     )
+    .bind(document_type)
     .fetch_all(pool)
     .await?;
 
-    Ok(rows.into_iter().map(|r| Document {
-        id: r.id,
-        filename: r.filename,
-        content_type: r.content_type,
-        file_size: r.file_size,
-        original_text: r.original_text,
-        extracted_text: r.extracted_text,
-        document_type: r.document_type,
-        language: r.language,
-        client_id: r.client_id,
-        case_reference: r.case_reference,
-        processing_status: r.processing_status,
-        error_message: r.error_message,
-        created_at: r.created_at,
-        updated_at: r.updated_at,
-    }).collect())
+    Ok(rows.into_iter().map(|r| map_document(&r)).collect())
 }

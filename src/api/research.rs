@@ -107,8 +107,36 @@ pub async fn match_precedents(
                 })));
             }
 
-            // Match precedents
-            match matcher.match_precedents(pool, &clauses).await {
+            // CODEX fix: Filter clauses by research_focus if provided (was ignored)
+            let filtered_clauses = if let Some(ref focus_areas) = request.research_focus {
+                clauses.iter()
+                    .filter(|c| {
+                        // Match clause types against focus areas
+                        focus_areas.iter().any(|focus| {
+                            let focus_lower = focus.to_lowercase();
+                            c.clause_type.to_lowercase().contains(&focus_lower)
+                                || (focus_lower.contains("fx") && c.is_fx_risk_clause())
+                                || (focus_lower.contains("transparency") && c.clause_type == "transparency")
+                                || (focus_lower.contains("penalty") && c.clause_type == "penalty")
+                                || (focus_lower.contains("interest") && c.clause_type == "interest_rate")
+                                || (focus_lower.contains("unfair") && c.clause_type == "unfair_term")
+                        })
+                    })
+                    .cloned()
+                    .collect::<Vec<_>>()
+            } else {
+                clauses.clone()
+            };
+
+            if filtered_clauses.is_empty() {
+                return Ok(HttpResponse::BadRequest().json(json!({
+                    "error": "No clauses match the specified research focus areas",
+                    "research_focus": request.research_focus
+                })));
+            }
+
+            // Match precedents with filtered clauses
+            match matcher.match_precedents(pool, &filtered_clauses).await {
                 Ok(matching_result) => {
                     // Create applicable precedents for storage
                     let applicable_precedents = matcher.create_applicable_precedents(&matching_result.overall_case_matches);

@@ -1,0 +1,49 @@
+Analyze the following Hungarian legal documents and extract key information. Return your analysis in JSON format with the following structure:
+
+{
+  "contracts": [
+    {
+      "bank_name": "string",
+      "loan_type": "CHF|EUR|USD|HUF",
+      "original_amount": number,
+      "currency": "string",
+      "start_date": "YYYY-MM-DD",
+      "contract_type": "mortgage|personal_loan|other",
+      "fx_risk_disclosure": "excellent|good|poor|none",
+      "key_clauses": ["clause1", "clause2"]
+    }
+  ],
+  "payment_statements": [
+    {
+      "bank_name": "string",
+      "total_payments": number,
+      "currency": "HUF",
+      "payment_period": "YYYY-MM to YYYY-MM",
+      "exchange_rate_losses": number
+    }
+  ],
+  "correspondence": [
+    {
+      "type": "bank_response|complaint|notice",
+      "date": "YYYY-MM-DD",
+      "key_points": ["point1", "point2"]
+    }
+  ],
+  "case_strength": "very_strong|strong|moderate|weak",
+  "primary_legal_issues": ["fx_risk_disclosure", "unfair_terms", "other"],
+  "estimated_damages_range": {
+    "min": number,
+    "max": number,
+    "currency": "HUF"
+  }
+}
+
+Documents to analyze:
+{{documents}}
+
+Focus on:
+1. Extracting specific amounts, dates, and bank names
+2. Identifying currency types and FX risk disclosure quality
+3. Calculating potential damages based on overpayments
+4. Assessing case strength based on legal precedents like C-630/23
+5. Never use hardcoded figures - extract everything from the actual documents

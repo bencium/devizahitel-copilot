@@ -2,6 +2,7 @@ pub mod cases;
 pub mod documents;
 pub mod clauses;
 pub mod research;
+pub mod analysis_sessions;
 
 use sqlx::{SqlitePool, Result};
 use uuid::Uuid;

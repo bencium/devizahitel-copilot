@@ -40,9 +40,14 @@
       "Bash(mv:*)",
       "Bash(./test_ai_system.sh:*)",
       "Bash(open http://127.0.0.1:8080/demo.html)",
-      "Bash(cargo check:*)"
+      "Bash(cargo check:*)",
+      "Bash(git fetch:*)"
     ],
     "deny": [],
     "ask": []
-  }
+  },
+  "enableAllProjectMcpServers": true,
+  "enabledMcpjsonServers": [
+    "lex"
+  ]
 }

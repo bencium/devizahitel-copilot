@@ -358,9 +358,15 @@ impl CaseAnalyzer {
             .sum();
 
         // Get primary currency (most common in contracts)
-        let primary_currency = case.loan_contracts.iter()
+        // CODEX fix: Properly count currency occurrences using fold pattern
+        let currency_counts = case.loan_contracts.iter()
             .map(|c| c.currency.as_str())
-            .collect::<std::collections::HashMap<_, usize>>()
+            .fold(std::collections::HashMap::new(), |mut acc, currency| {
+                *acc.entry(currency).or_insert(0usize) += 1;
+                acc
+            });
+
+        let primary_currency = currency_counts
             .into_iter()
             .max_by_key(|(_, count)| *count)
             .map(|(currency, _)| currency)

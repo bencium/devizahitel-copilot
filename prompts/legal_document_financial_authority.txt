@@ -1,0 +1,16 @@
+Generate a formal complaint to the Financial Arbitration Board (Pénzügyi Békéltető Testület - PBT).
+
+Case Details:
+- Bank: {{bank_name}}
+- Loan: {{loan_amount}} {{currency}} (started: {{start_date}})
+- Total Payments: {{total_payments}} HUF
+- Estimated Recovery: {{estimated_total_damages}} HUF
+
+Create a detailed PBT complaint that:
+1. States clear legal grounds for the complaint
+2. Demands specific remedies (contract annulment or fair recalculation)
+3. Includes evidence list and damage calculations
+4. References applicable legal precedents
+5. Requests binding arbitration decision
+
+Format as official PBT submission with all required sections.

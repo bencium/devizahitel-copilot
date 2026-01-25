@@ -1,0 +1,44 @@
+Calculate comprehensive damages for this Hungarian FX mortgage case. Base all calculations on the provided case data and Hungarian legal precedents.
+
+Case Data:
+- Bank: {{bank_name}}
+- Loan Type: {{loan_amount}} {{currency}}
+- Original Amount: {{loan_amount}} {{currency}}
+- Total Payments Made: {{total_payments}} HUF
+- Loan Period: {{start_date}} to {{current_date}}
+- FX Risk Disclosure Quality: {{fx_disclosure_quality}}
+
+Calculate the following damage categories in HUF:
+
+1. **Primary Restitution**: Total overpayments due to unfair FX terms
+2. **Lost Interest**: Compound interest on overpayments over the loan period
+3. **Inflation Adjustment**: Purchasing power lost over time
+4. **Opportunity Cost**: What overpayments could have earned if invested
+5. **Credit Rating Damages**: If loan affected other financial opportunities
+6. **Psychological Damages**: Stress and anxiety from unfair treatment
+7. **Broker Liability**: Fees paid for inadequate financial advice
+8. **Legal Costs**: Professional fees for pursuing the claim
+9. **Administrative Costs**: Document preparation, translation, travel
+
+Return calculations in JSON format:
+{
+  "total_recovery": number,
+  "damage_breakdown": {
+    "primary_restitution": number,
+    "lost_interest": number,
+    "inflation_adjustment": number,
+    "opportunity_cost": number,
+    "credit_rating_damages": number,
+    "psychological_damages": number,
+    "broker_liability": number,
+    "legal_costs": number,
+    "administrative_costs": number
+  },
+  "calculation_notes": ["explanation1", "explanation2"],
+  "confidence_level": "high|medium|low"
+}
+
+Use realistic rates:
+- Interest rates: 5-8% annually for lost interest calculations
+- Inflation: 3-4% annually for purchasing power adjustment
+- Opportunity cost: 6-9% annually for alternative investments

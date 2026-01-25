@@ -1,0 +1,17 @@
+Generate a formal complaint letter to the Hungarian Central Bank (MNB) based on this FX mortgage case.
+
+Case Details:
+- Bank: {{bank_name}}
+- Loan: {{loan_amount}} {{currency}} (started: {{start_date}})
+- Total Payments: {{total_payments}} HUF
+- FX Disclosure Quality: {{fx_disclosure_quality}}
+- Estimated Damages: {{estimated_total_damages}} HUF
+
+Write a professional complaint letter in Hungarian that:
+1. References relevant EU directives (93/13/EEC) and Hungarian banking laws
+2. Cites recent CJEU precedents (C-630/23, C-186/16)
+3. Demands investigation of unfair FX practices
+4. Requests enforcement action against the bank
+5. Uses formal Hungarian legal terminology
+
+The letter should be ready to send, with proper formatting and professional tone.

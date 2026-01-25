@@ -1,4 +1,5 @@
 use actix_web::{web, HttpResponse, Result};
+use base64::{Engine, engine::general_purpose};
 use sqlx::SqlitePool;
 use uuid::Uuid;
 use crate::models::{Document, DocumentUploadRequest, DocumentProcessingResult};
@@ -15,11 +16,21 @@ pub async fn upload_document(
     let language_detector = LanguageDetector::new();
     let extractor = ClauseExtractor::new();
 
-    // Create document record
-    let mut document = Document::new(request.into_inner());
-    
-    // Process the uploaded file
-    match processor.process_document(&document.filename, &document.content_type).await {
+    // Extract file_data before consuming request (CODEX fix: was using filename instead)
+    let upload_request = request.into_inner();
+    let file_data = upload_request.file_data.clone();
+
+    // Calculate file size from base64-decoded content
+    let file_size = match general_purpose::STANDARD.decode(&file_data) {
+        Ok(decoded) => decoded.len() as i64,
+        Err(_) => 0, // Will fail later during processing if invalid
+    };
+
+    // Create document record with calculated file size
+    let mut document = Document::new_with_size(upload_request, file_size);
+
+    // Process the uploaded file using actual file_data (not filename!)
+    match processor.process_document(&file_data, &document.content_type).await {
         Ok(processing_result) => {
             document.extracted_text = Some(processing_result.extracted_text.clone());
             document.processing_status = "processing".to_string();

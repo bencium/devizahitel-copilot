@@ -3,10 +3,12 @@ use actix_files::Files;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 use dotenv::dotenv;
+use sqlx::SqlitePool;
 
 // Include all necessary modules
 mod api;
 mod ai;
+mod config;
 mod models;
 mod db;
 mod extractors;
@@ -33,19 +35,40 @@ async fn main() -> std::io::Result<()> {
     println!("🔄 Real-time File Monitoring");
     println!("");
 
+    let database_url = std::env::var("DATABASE_URL")
+        .expect("DATABASE_URL must be set in environment or .env file");
+
+    let pool = SqlitePool::connect(&database_url)
+        .await
+        .expect("Failed to connect to database");
+
+    sqlx::migrate!("./migrations")
+        .run(&pool)
+        .await
+        .expect("Failed to run database migrations");
+
     // Initialize shared state for analysis results
     let shared_analysis: SharedAnalysis = Arc::new(Mutex::new(None));
     let shared_analysis_clone = shared_analysis.clone();
 
+    if let Ok(Some(analysis)) = db::analysis_sessions::load_latest_analysis_session(&pool).await {
+        let mut shared = shared_analysis.lock().await;
+        *shared = Some(analysis);
+        println!("💾 Loaded last analysis session from database");
+    }
+
     // Start file watcher in background
+    let pool_for_watcher = pool.clone();
     tokio::spawn(async move {
         match create_ocr_file_watcher() {
             Ok(mut watcher) => {
                 println!("👀 Starting file watcher for OCR output directory...");
                 
                 let analyzer_ref = shared_analysis_clone.clone();
+                let pool_ref = pool_for_watcher.clone();
                 let callback = move |changes: Vec<FileChangeEvent>| {
                     let analyzer_ref = analyzer_ref.clone();
+                    let pool_ref = pool_ref.clone();
                     tokio::spawn(async move {
                         println!("📝 File changes detected, triggering case reanalysis...");
                         
@@ -53,8 +76,14 @@ async fn main() -> std::io::Result<()> {
                             Ok(analyzer) => {
                                 match analyzer.analyze_full_case(None).await {
                                     Ok(new_analysis) => {
-                                        let mut shared = analyzer_ref.lock().await;
-                                        *shared = Some(new_analysis);
+                                        let analysis_clone = new_analysis.clone();
+                                        {
+                                            let mut shared = analyzer_ref.lock().await;
+                                            *shared = Some(new_analysis);
+                                        }
+                                        if let Err(e) = db::analysis_sessions::save_analysis_session(&pool_ref, &analysis_clone).await {
+                                            eprintln!("⚠️ Failed to persist analysis session after file change: {}", e);
+                                        }
                                         println!("✅ Case reanalysis completed due to file changes");
                                     },
                                     Err(e) => {
@@ -91,6 +120,7 @@ async fn main() -> std::io::Result<()> {
 
     HttpServer::new(move || {
         App::new()
+            .app_data(web::Data::new(pool.clone()))
             .app_data(web::Data::new(shared_analysis.clone()))
             .wrap(Logger::default())
             .wrap(

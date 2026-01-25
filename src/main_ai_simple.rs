@@ -1,4 +1,4 @@
-use actix_web::{web, App, HttpServer, HttpResponse, Result, middleware::Logger, HttpRequest, middleware, dev::{Service, ServiceRequest, ServiceResponse, Transform}, Error};
+use actix_web::{web, App, HttpServer, HttpResponse, Result, middleware::Logger, HttpRequest, middleware, dev::{Service, ServiceRequest, ServiceResponse, Transform}, Error, body::BoxBody};
 use actix_files::Files;
 use serde_json::json;
 use serde::{Deserialize, Serialize};
@@ -189,9 +189,9 @@ impl<S, B> Transform<S, ServiceRequest> for SecurityHeaders
 where
     S: Service<ServiceRequest, Response = ServiceResponse<B>, Error = Error> + 'static,
     S::Future: 'static,
-    B: 'static,
+    B: actix_web::body::MessageBody + 'static,
 {
-    type Response = ServiceResponse<B>;
+    type Response = ServiceResponse<BoxBody>;
     type Error = Error;
     type InitError = ();
     type Transform = SecurityHeadersMiddleware<S>;
@@ -212,9 +212,9 @@ impl<S, B> Service<ServiceRequest> for SecurityHeadersMiddleware<S>
 where
     S: Service<ServiceRequest, Response = ServiceResponse<B>, Error = Error> + 'static,
     S::Future: 'static,
-    B: 'static,
+    B: actix_web::body::MessageBody + 'static,
 {
-    type Response = ServiceResponse<B>;
+    type Response = ServiceResponse<BoxBody>;
     type Error = Error;
     type Future = LocalBoxFuture<'static, Result<Self::Response, Self::Error>>;
 
@@ -224,7 +224,7 @@ where
         let service = self.service.clone();
 
         Box::pin(async move {
-            let mut res = service.call(req).await?;
+            let mut res = service.call(req).await?.map_into_boxed_body();
 
             // Add comprehensive security headers
             let headers = res.headers_mut();
@@ -386,9 +386,9 @@ impl<S, B> Transform<S, ServiceRequest> for ThreatDetector
 where
     S: Service<ServiceRequest, Response = ServiceResponse<B>, Error = Error> + 'static,
     S::Future: 'static,
-    B: 'static,
+    B: actix_web::body::MessageBody + 'static,
 {
-    type Response = ServiceResponse<B>;
+    type Response = ServiceResponse<BoxBody>;
     type Error = Error;
     type InitError = ();
     type Transform = ThreatDetectorMiddleware<S>;
@@ -411,9 +411,9 @@ impl<S, B> Service<ServiceRequest> for ThreatDetectorMiddleware<S>
 where
     S: Service<ServiceRequest, Response = ServiceResponse<B>, Error = Error> + 'static,
     S::Future: 'static,
-    B: 'static,
+    B: actix_web::body::MessageBody + 'static,
 {
-    type Response = ServiceResponse<B>;
+    type Response = ServiceResponse<BoxBody>;
     type Error = Error;
     type Future = LocalBoxFuture<'static, Result<Self::Response, Self::Error>>;
 
@@ -449,7 +449,7 @@ where
                 }
             }
 
-            service.call(req).await
+            service.call(req).await.map(|res| res.map_into_boxed_body())
         })
     }
 }

@@ -1,0 +1,16 @@
+Generate a consultation request letter to a Hungarian consumer protection lawyer.
+
+Case Summary:
+- Bank: {{bank_name}}
+- Loan Type: {{loan_amount}} {{currency}}
+- Damages: {{estimated_total_damages}} HUF
+- Case Strength: {{case_strength}}
+
+Write a professional letter that:
+1. Summarizes the case facts concisely
+2. Highlights strongest legal arguments
+3. Requests case evaluation and representation
+4. Asks about fee structure and timeline
+5. Mentions readiness to proceed with litigation
+
+Tone should be professional but determined, showing case preparation.

@@ -1,10 +1,52 @@
-use sqlx::{SqlitePool, Result, Row};
+use sqlx::{sqlite::SqliteRow, QueryBuilder, Row, SqlitePool, Result};
+use serde_json;
 use uuid::Uuid;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
 use crate::models::{LegalCase, CaseSearchRequest, CaseMatch};
 
+fn parse_datetime(value: &str) -> DateTime<Utc> {
+    if value.is_empty() {
+        return Utc::now();
+    }
+    if let Ok(dt) = DateTime::parse_from_rfc3339(value) {
+        return dt.with_timezone(&Utc);
+    }
+    if let Ok(naive) = NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S") {
+        return Utc.from_utc_datetime(&naive);
+    }
+    Utc::now()
+}
+
+fn map_legal_case(row: &SqliteRow) -> LegalCase {
+    let id_str: String = row.try_get("id").unwrap_or_default();
+    let date_str: String = row.try_get("date").unwrap_or_default();
+    let created_at_str: String = row.try_get("created_at").unwrap_or_default();
+    let updated_at_str: String = row.try_get("updated_at").unwrap_or_default();
+    let significance_score = row
+        .try_get::<Option<f64>, _>("significance_score")
+        .unwrap_or(None)
+        .map(|v| v as f32);
+
+    LegalCase {
+        id: Uuid::parse_str(&id_str).unwrap_or_else(|_| Uuid::nil()),
+        case_number: row.try_get("case_number").unwrap_or_default(),
+        case_name: row.try_get("case_name").unwrap_or_default(),
+        country: row.try_get("country").unwrap_or_default(),
+        date: parse_datetime(&date_str),
+        currency: row.try_get("currency").unwrap_or_default(),
+        key_ruling: row.try_get("key_ruling").unwrap_or_default(),
+        full_text: row.try_get("full_text").unwrap_or(None),
+        court: row.try_get("court").unwrap_or(None),
+        case_type: row.try_get("case_type").unwrap_or_default(),
+        significance_score,
+        embedding: None,
+        created_at: parse_datetime(&created_at_str),
+        updated_at: parse_datetime(&updated_at_str),
+    }
+}
+
 pub async fn insert_case(pool: &SqlitePool, case: LegalCase) -> Result<LegalCase> {
-    let row = sqlx::query!(
+    let row = sqlx::query(
         r#"
         INSERT INTO legal_cases (
             id, case_number, case_name, country, date, currency, 
@@ -13,193 +55,125 @@ pub async fn insert_case(pool: &SqlitePool, case: LegalCase) -> Result<LegalCase
         )
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
         RETURNING *
-        "#,
-        case.id,
-        case.case_number,
-        case.case_name,
-        case.country,
-        case.date,
-        case.currency,
-        case.key_ruling,
-        case.full_text,
-        case.court,
-        case.case_type,
-        case.significance_score,
-        case.created_at,
-        case.updated_at
+        "#
     )
+    .bind(case.id)
+    .bind(case.case_number)
+    .bind(case.case_name)
+    .bind(case.country)
+    .bind(case.date)
+    .bind(case.currency)
+    .bind(case.key_ruling)
+    .bind(case.full_text)
+    .bind(case.court)
+    .bind(case.case_type)
+    .bind(case.significance_score)
+    .bind(case.created_at)
+    .bind(case.updated_at)
     .fetch_one(pool)
     .await?;
 
-    Ok(LegalCase {
-        id: Uuid::parse_str(&row.id.unwrap_or_default()).unwrap_or_default(),
-        case_number: row.case_number,
-        case_name: row.case_name,
-        country: row.country,
-        date: DateTime::parse_from_rfc3339(&row.date).unwrap().with_timezone(&Utc),
-        currency: row.currency,
-        key_ruling: row.key_ruling,
-        full_text: row.full_text,
-        court: row.court,
-        case_type: row.case_type,
-        significance_score: row.significance_score.map(|x| x as f32),
-        embedding: None, // Will be populated separately
-        created_at: DateTime::parse_from_rfc3339(&row.created_at).unwrap().with_timezone(&Utc),
-        updated_at: DateTime::parse_from_rfc3339(&row.updated_at).unwrap().with_timezone(&Utc),
-    })
+    Ok(map_legal_case(&row))
 }
 
 pub async fn get_case_by_id(pool: &SqlitePool, id: Uuid) -> Result<Option<LegalCase>> {
-    let row = sqlx::query!(
-        "SELECT * FROM legal_cases WHERE id = $1",
-        id
-    )
-    .fetch_optional(pool)
-    .await?;
+    let row = sqlx::query("SELECT * FROM legal_cases WHERE id = $1")
+        .bind(id)
+        .fetch_optional(pool)
+        .await?;
 
-    Ok(row.map(|r| LegalCase {
-        id: r.id,
-        case_number: r.case_number,
-        case_name: r.case_name,
-        country: r.country,
-        date: r.date,
-        currency: r.currency,
-        key_ruling: r.key_ruling,
-        full_text: r.full_text,
-        court: r.court,
-        case_type: r.case_type,
-        significance_score: r.significance_score,
-        embedding: None,
-        created_at: r.created_at,
-        updated_at: r.updated_at,
-    }))
+    Ok(row.map(|r| map_legal_case(&r)))
 }
 
 pub async fn get_all_cases(pool: &SqlitePool, limit: Option<i32>) -> Result<Vec<LegalCase>> {
     let limit = limit.unwrap_or(100);
     
-    let rows = sqlx::query!(
-        "SELECT * FROM legal_cases ORDER BY date DESC LIMIT $1",
-        limit as i64
-    )
-    .fetch_all(pool)
-    .await?;
+    let rows = sqlx::query("SELECT * FROM legal_cases ORDER BY date DESC LIMIT $1")
+        .bind(limit as i64)
+        .fetch_all(pool)
+        .await?;
 
-    Ok(rows.into_iter().map(|r| LegalCase {
-        id: r.id,
-        case_number: r.case_number,
-        case_name: r.case_name,
-        country: r.country,
-        date: r.date,
-        currency: r.currency,
-        key_ruling: r.key_ruling,
-        full_text: r.full_text,
-        court: r.court,
-        case_type: r.case_type,
-        significance_score: r.significance_score,
-        embedding: None,
-        created_at: r.created_at,
-        updated_at: r.updated_at,
-    }).collect())
+    Ok(rows.into_iter().map(|r| map_legal_case(&r)).collect())
 }
 
+/// Search cases with filters (CODEX fix: filters were built but then discarded)
 pub async fn search_cases(pool: &SqlitePool, request: CaseSearchRequest) -> Result<Vec<LegalCase>> {
-    let mut query = "SELECT * FROM legal_cases WHERE 1=1".to_string();
-    let mut params: Vec<Box<dyn sqlx::Encode<'_, sqlx::Sqlite> + Send + Sync>> = Vec::new();
-    let mut param_count = 0;
+    let limit = request.limit.unwrap_or(50) as i64;
+    let mut qb = QueryBuilder::new("SELECT * FROM legal_cases");
+    let mut has_filters = false;
 
-    // Add search filters
-    if !request.query.is_empty() {
-        param_count += 1;
-        query.push_str(&format!(
-            " AND (case_name LIKE ${} OR key_ruling LIKE ${} OR full_text LIKE ${})",
-            param_count, param_count, param_count
-        ));
-        let search_term = format!("%{}%", request.query);
-        params.push(Box::new(search_term));
+    let query = request.query.trim();
+    if !query.is_empty() {
+        let search_term = format!("%{}%", query);
+        qb.push(" WHERE (case_name LIKE ")
+            .push_bind(search_term.clone())
+            .push(" OR key_ruling LIKE ")
+            .push_bind(search_term.clone())
+            .push(" OR full_text LIKE ")
+            .push_bind(search_term)
+            .push(")");
+        has_filters = true;
     }
 
-    if let Some(country) = request.country {
-        param_count += 1;
-        query.push_str(&format!(" AND country = ${}", param_count));
-        params.push(Box::new(country));
+    if let Some(country) = &request.country {
+        qb.push(if has_filters { " AND " } else { " WHERE " })
+            .push("country = ")
+            .push_bind(country);
+        has_filters = true;
     }
 
-    if let Some(currency) = request.currency {
-        param_count += 1;
-        query.push_str(&format!(" AND currency LIKE ${}", param_count));
-        let currency_pattern = format!("%{}%", currency);
-        params.push(Box::new(currency_pattern));
+    if let Some(currency) = &request.currency {
+        let currency_terms: Vec<String> = currency
+            .split(',')
+            .map(|c| c.trim().to_string())
+            .filter(|c| !c.is_empty())
+            .collect();
+
+        if !currency_terms.is_empty() {
+            qb.push(if has_filters { " AND (" } else { " WHERE (" });
+            for (idx, term) in currency_terms.iter().enumerate() {
+                if idx > 0 {
+                    qb.push(" OR ");
+                }
+                let pattern = format!("%{}%", term);
+                qb.push("currency LIKE ").push_bind(pattern);
+            }
+            qb.push(")");
+            has_filters = true;
+        }
     }
 
-    if let Some(date_from) = request.date_from {
-        param_count += 1;
-        query.push_str(&format!(" AND date >= ${}", param_count));
-        params.push(Box::new(date_from));
+    if let Some(case_type) = &request.case_type {
+        qb.push(if has_filters { " AND " } else { " WHERE " })
+            .push("case_type = ")
+            .push_bind(case_type);
+        has_filters = true;
     }
 
-    if let Some(date_to) = request.date_to {
-        param_count += 1;
-        query.push_str(&format!(" AND date <= ${}", param_count));
-        params.push(Box::new(date_to));
+    if let Some(date_from) = &request.date_from {
+        qb.push(if has_filters { " AND " } else { " WHERE " })
+            .push("date >= ")
+            .push_bind(date_from);
+        has_filters = true;
     }
 
-    if let Some(case_type) = request.case_type {
-        param_count += 1;
-        query.push_str(&format!(" AND case_type = ${}", param_count));
-        params.push(Box::new(case_type));
+    if let Some(date_to) = &request.date_to {
+        qb.push(if has_filters { " AND " } else { " WHERE " })
+            .push("date <= ")
+            .push_bind(date_to);
+        has_filters = true;
     }
 
-    query.push_str(" ORDER BY significance_score DESC NULLS LAST, date DESC");
-    
-    let limit = request.limit.unwrap_or(50);
-    param_count += 1;
-    query.push_str(&format!(" LIMIT ${}", param_count));
-    params.push(Box::new(limit as i64));
+    qb.push(" ORDER BY CASE WHEN significance_score IS NULL THEN 1 ELSE 0 END, significance_score DESC, date DESC");
+    qb.push(" LIMIT ").push_bind(limit);
 
-    // Execute dynamic query
-    let mut query_builder = sqlx::query(&query);
-    for param in params {
-        // Note: This is a simplified approach. In production, use query builders or macros
-        // for type-safe dynamic queries
-    }
+    let rows = qb.build().fetch_all(pool).await?;
 
-    // For now, use a simplified search
-    let rows = sqlx::query!(
-        r#"
-        SELECT * FROM legal_cases 
-        WHERE case_name LIKE $1 
-           OR key_ruling LIKE $1 
-           OR full_text LIKE $1
-        ORDER BY significance_score DESC NULLS LAST, date DESC
-        LIMIT $2
-        "#,
-        format!("%{}%", request.query),
-        limit as i64
-    )
-    .fetch_all(pool)
-    .await?;
-
-    Ok(rows.into_iter().map(|r| LegalCase {
-        id: r.id,
-        case_number: r.case_number,
-        case_name: r.case_name,
-        country: r.country,
-        date: r.date,
-        currency: r.currency,
-        key_ruling: r.key_ruling,
-        full_text: r.full_text,
-        court: r.court,
-        case_type: r.case_type,
-        significance_score: r.significance_score,
-        embedding: None,
-        created_at: r.created_at,
-        updated_at: r.updated_at,
-    }).collect())
+    Ok(rows.into_iter().map(|r| map_legal_case(&r)).collect())
 }
 
 pub async fn get_fx_related_cases(pool: &SqlitePool) -> Result<Vec<LegalCase>> {
-    let rows = sqlx::query!(
+    let rows = sqlx::query(
         r#"
         SELECT * FROM legal_cases 
         WHERE (currency = 'CHF' OR currency = 'EUR' OR currency = 'USD' OR currency = 'GBP') 
@@ -213,32 +187,16 @@ pub async fn get_fx_related_cases(pool: &SqlitePool) -> Result<Vec<LegalCase>> {
     .fetch_all(pool)
     .await?;
 
-    Ok(rows.into_iter().map(|r| LegalCase {
-        id: r.id,
-        case_number: r.case_number,
-        case_name: r.case_name,
-        country: r.country,
-        date: r.date,
-        currency: r.currency,
-        key_ruling: r.key_ruling,
-        full_text: r.full_text,
-        court: r.court,
-        case_type: r.case_type,
-        significance_score: r.significance_score,
-        embedding: None,
-        created_at: r.created_at,
-        updated_at: r.updated_at,
-    }).collect())
+    Ok(rows.into_iter().map(|r| map_legal_case(&r)).collect())
 }
 
 pub async fn update_case_embedding(pool: &SqlitePool, case_id: Uuid, embedding: Vec<f32>) -> Result<()> {
-    sqlx::query!(
-        "UPDATE legal_cases SET embedding = $1 WHERE id = $2",
-        &embedding,
-        case_id
-    )
-    .execute(pool)
-    .await?;
+    let embedding_json = serde_json::to_string(&embedding).unwrap_or_else(|_| "[]".to_string());
+    sqlx::query("UPDATE legal_cases SET embedding = $1 WHERE id = $2")
+        .bind(embedding_json)
+        .bind(case_id)
+        .execute(pool)
+        .await?;
 
     Ok(())
 }

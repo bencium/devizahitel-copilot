@@ -2,8 +2,10 @@ use actix_web::{web, HttpResponse, Result};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tokio::sync::Mutex;
+use sqlx::SqlitePool;
 
 use crate::ai::{CaseAnalyzer, MultiCaseAnalysis, UserOverride, GeneratedDocument};
+use crate::db;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct AnalysisRequest {
@@ -55,11 +57,32 @@ pub type SharedAnalysis = Arc<Mutex<Option<MultiCaseAnalysis>>>;
 pub async fn analyze_case(
     data: web::Json<AnalysisRequest>,
     shared_analysis: web::Data<SharedAnalysis>,
+    pool: web::Data<SqlitePool>,
 ) -> Result<HttpResponse> {
     let start_time = std::time::Instant::now();
-    
-    println!("🔍 Starting case analysis...");
-    
+
+    // CODEX fix: Check force_reanalyze flag (was ignored)
+    let force_reanalyze = data.force_reanalyze.unwrap_or(false);
+
+    // Check if we have a cached analysis and don't need to reanalyze
+    if !force_reanalyze {
+        let cached = shared_analysis.lock().await;
+        if let Some(ref analysis) = *cached {
+            // Return cached analysis if user overrides haven't changed
+            if data.user_overrides.is_none() || data.user_overrides.as_ref().map(|o| o.is_empty()).unwrap_or(true) {
+                println!("📦 Returning cached analysis (use force_reanalyze=true to refresh)");
+                return Ok(HttpResponse::Ok().json(AnalysisResponse {
+                    success: true,
+                    analysis: Some(analysis.clone()),
+                    error: None,
+                    processing_time_seconds: 0.0,
+                }));
+            }
+        }
+    }
+
+    println!("🔍 Starting case analysis{}...", if force_reanalyze { " (forced)" } else { "" });
+
     match CaseAnalyzer::new() {
         Ok(analyzer) => {
             match analyzer.analyze_full_case(data.user_overrides.clone()).await {
@@ -70,6 +93,10 @@ pub async fn analyze_case(
                     {
                         let mut shared = shared_analysis.lock().await;
                         *shared = Some(analysis.clone());
+                    }
+
+                    if let Err(e) = db::analysis_sessions::save_analysis_session(pool.get_ref(), &analysis).await {
+                        log::error!("Failed to persist analysis session: {}", e);
                     }
                     
                     println!("✅ Case analysis completed in {:.2} seconds", processing_time);
@@ -141,13 +168,32 @@ pub async fn generate_documents(
     shared_analysis: web::Data<SharedAnalysis>,
 ) -> Result<HttpResponse> {
     let analysis_guard = shared_analysis.lock().await;
-    
+
     if let Some(analysis) = analysis_guard.as_ref() {
+        // CODEX fix: Filter cases by case_ids if provided (was ignored)
+        let filtered_analysis = if let Some(ref case_ids) = data.case_ids {
+            let mut filtered = analysis.clone();
+            filtered.cases.retain(|c| case_ids.contains(&c.id));
+            if filtered.cases.is_empty() {
+                return Ok(HttpResponse::BadRequest().json(DocumentGenerationResponse {
+                    success: false,
+                    documents: vec![],
+                    error: Some(format!("No matching cases found for IDs: {:?}", case_ids)),
+                }));
+            }
+            filtered
+        } else {
+            analysis.clone()
+        };
+
         match CaseAnalyzer::new() {
             Ok(analyzer) => {
-                match analyzer.generate_legal_documents(analysis, &data.document_types).await {
+                match analyzer.generate_legal_documents(&filtered_analysis, &data.document_types).await {
                     Ok(documents) => {
-                        println!("📄 Generated {} legal documents", documents.len());
+                        println!("📄 Generated {} legal documents for {} cases",
+                            documents.len(),
+                            filtered_analysis.cases.len()
+                        );
                         Ok(HttpResponse::Ok().json(DocumentGenerationResponse {
                             success: true,
                             documents,
@@ -184,6 +230,7 @@ pub async fn generate_documents(
 pub async fn apply_user_override(
     data: web::Json<OverrideRequest>,
     shared_analysis: web::Data<SharedAnalysis>,
+    pool: web::Data<SqlitePool>,
 ) -> Result<HttpResponse> {
     let mut analysis_guard = shared_analysis.lock().await;
     
@@ -211,8 +258,15 @@ pub async fn apply_user_override(
                     
                     match analyzer.analyze_full_case(Some(overrides)).await {
                         Ok(new_analysis) => {
-                            let mut analysis_guard = shared_analysis.lock().await;
-                            *analysis_guard = Some(new_analysis);
+                            let analysis_clone = new_analysis.clone();
+                            {
+                                let mut analysis_guard = shared_analysis.lock().await;
+                                *analysis_guard = Some(new_analysis);
+                            }
+
+                            if let Err(e) = db::analysis_sessions::save_analysis_session(pool.get_ref(), &analysis_clone).await {
+                                log::error!("Failed to persist analysis session after override: {}", e);
+                            }
                             
                             Ok(HttpResponse::Ok().json(serde_json::json!({
                                 "success": true,

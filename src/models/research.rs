@@ -86,7 +86,7 @@ pub struct GeneratedPleading {
     pub generated_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Citation {
     pub case_id: Uuid,
     pub citation_format: String,

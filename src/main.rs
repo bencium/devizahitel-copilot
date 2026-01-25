@@ -9,6 +9,7 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 
 mod api;
+mod config;
 mod db;
 mod extractors;
 mod matching;
@@ -56,6 +57,11 @@ async fn main() -> std::io::Result<()> {
 
     // Initialize shared analysis state for AI features
     let shared_analysis: SharedAnalysis = Arc::new(Mutex::new(None));
+    if let Ok(Some(analysis)) = db::analysis_sessions::load_latest_analysis_session(&pool).await {
+        let mut shared = shared_analysis.lock().await;
+        *shared = Some(analysis);
+        info!("Loaded last analysis session from database");
+    }
 
     info!("🚀 Starting AI-Powered Legal Research System server on port {}", port);
     info!("🤖 AI Analysis: Enabled");

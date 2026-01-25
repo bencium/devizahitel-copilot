@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use reqwest::{Client, header::{HeaderMap, HeaderValue, AUTHORIZATION, CONTENT_TYPE}};
-use std::env;
+use std::{env, fs};
+use std::path::PathBuf;
+use std::time::Duration;
 use anyhow::{Result, anyhow};
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -34,6 +36,10 @@ pub struct MistralClient {
     api_url: String,
     model_large: String,
     model_small: String,
+    prompts_dir: PathBuf,
+    max_retries: usize,
+    backoff_base_secs: u64,
+    backoff_max_secs: u64,
 }
 
 impl MistralClient {
@@ -49,6 +55,24 @@ impl MistralClient {
         
         let model_small = env::var("MISTRAL_MODEL_SMALL")
             .unwrap_or_else(|_| "mistral-small-latest".to_string());
+
+        let prompts_dir = env::var("PROMPTS_DIR")
+            .unwrap_or_else(|_| "./prompts".to_string());
+
+        let max_retries = env::var("MISTRAL_MAX_RETRIES")
+            .ok()
+            .and_then(|value| value.parse::<usize>().ok())
+            .unwrap_or(3);
+
+        let backoff_base_secs = env::var("MISTRAL_BACKOFF_BASE_SECONDS")
+            .ok()
+            .and_then(|value| value.parse::<u64>().ok())
+            .unwrap_or(1);
+
+        let backoff_max_secs = env::var("MISTRAL_BACKOFF_MAX_SECONDS")
+            .ok()
+            .and_then(|value| value.parse::<u64>().ok())
+            .unwrap_or(30);
 
         let mut headers = HeaderMap::new();
         headers.insert(
@@ -68,6 +92,10 @@ impl MistralClient {
             api_url,
             model_large,
             model_small,
+            prompts_dir: PathBuf::from(prompts_dir),
+            max_retries,
+            backoff_base_secs,
+            backoff_max_secs,
         })
     }
 
@@ -95,6 +123,43 @@ impl MistralClient {
         Ok(response)
     }
 
+    fn load_prompt_template(&self, filename: &str) -> Option<String> {
+        let path = self.prompts_dir.join(filename);
+        fs::read_to_string(path).ok()
+    }
+
+    fn render_template(&self, template: &str, vars: &[(&str, String)]) -> String {
+        let mut rendered = template.to_string();
+        for (key, value) in vars {
+            let placeholder = format!("{{{{{}}}}}", key);
+            rendered = rendered.replace(&placeholder, value);
+        }
+        rendered
+    }
+
+    fn format_amount(value: f64) -> String {
+        format!("{:.2}", value)
+    }
+
+    fn render_case_template(&self, filename: &str, case_data: &CaseData) -> Option<String> {
+        let template = self.load_prompt_template(filename)?;
+        let rendered = self.render_template(
+            &template,
+            &[
+                ("bank_name", case_data.bank_name.clone()),
+                ("loan_amount", Self::format_amount(case_data.loan_amount)),
+                ("currency", case_data.currency.clone()),
+                ("total_payments", Self::format_amount(case_data.total_payments)),
+                ("start_date", case_data.start_date.clone()),
+                ("current_date", case_data.current_date.clone()),
+                ("fx_disclosure_quality", case_data.fx_disclosure_quality.clone()),
+                ("case_strength", case_data.case_strength.clone()),
+                ("estimated_total_damages", Self::format_amount(case_data.estimated_total_damages)),
+            ],
+        );
+        Some(rendered)
+    }
+
     async fn call_api(&self, prompt: &str, use_large_model: bool) -> Result<String> {
         let model = if use_large_model { &self.model_large } else { &self.model_small };
         
@@ -115,27 +180,62 @@ impl MistralClient {
         };
 
         let url = format!("{}/chat/completions", self.api_url);
-        let response = self.client
-            .post(&url)
-            .json(&request)
-            .send()
-            .await?;
+        let mut attempt = 0usize;
+        let mut delay = Duration::from_secs(self.backoff_base_secs);
 
-        if !response.status().is_success() {
-            let error_text = response.text().await?;
-            return Err(anyhow!("Mistral API error: {}", error_text));
-        }
+        loop {
+            let response = self.client
+                .post(&url)
+                .json(&request)
+                .send()
+                .await;
 
-        let mistral_response: MistralResponse = response.json().await?;
-        
-        if let Some(choice) = mistral_response.choices.first() {
-            Ok(choice.message.content.clone())
-        } else {
-            Err(anyhow!("No response from Mistral API"))
+            match response {
+                Ok(resp) => {
+                    if resp.status().is_success() {
+                        let mistral_response: MistralResponse = resp.json().await?;
+                        if let Some(choice) = mistral_response.choices.first() {
+                            return Ok(choice.message.content.clone());
+                        }
+                        return Err(anyhow!("No response from Mistral API"));
+                    }
+
+                    let status = resp.status();
+                    let retry_after = resp.headers().get("Retry-After")
+                        .and_then(|value| value.to_str().ok())
+                        .and_then(|value| value.parse::<u64>().ok());
+                    let error_text = resp.text().await.unwrap_or_default();
+                    let should_retry = status.as_u16() == 429 || status.is_server_error();
+
+                    if should_retry && attempt < self.max_retries {
+                        let wait = retry_after.map(Duration::from_secs).unwrap_or(delay);
+                        tokio::time::sleep(wait).await;
+                        delay = Duration::from_secs((delay.as_secs() * 2).min(self.backoff_max_secs));
+                        attempt += 1;
+                        continue;
+                    }
+
+                    return Err(anyhow!("Mistral API error (status {}): {}", status, error_text));
+                }
+                Err(e) => {
+                    if attempt < self.max_retries {
+                        tokio::time::sleep(delay).await;
+                        delay = Duration::from_secs((delay.as_secs() * 2).min(self.backoff_max_secs));
+                        attempt += 1;
+                        continue;
+                    }
+                    return Err(anyhow!("Mistral API request error: {}", e));
+                }
+            }
         }
     }
 
     fn create_document_analysis_prompt(&self, documents: &[String]) -> String {
+        if let Some(template) = self.load_prompt_template("document_analysis.txt") {
+            let joined = documents.join("\n\n---DOCUMENT SEPARATOR---\n\n");
+            return self.render_template(&template, &[("documents", joined)]);
+        }
+
         format!(
             r#"Analyze the following Hungarian legal documents and extract key information. Return your analysis in JSON format with the following structure:
 
@@ -191,6 +291,10 @@ Focus on:
     }
 
     fn create_damage_calculation_prompt(&self, case_data: &CaseData) -> String {
+        if let Some(rendered) = self.render_case_template("damage_calculation.txt", case_data) {
+            return rendered;
+        }
+
         format!(
             r#"Calculate comprehensive damages for this Hungarian FX mortgage case. Base all calculations on the provided case data and Hungarian legal precedents.
 
@@ -246,6 +350,19 @@ Use realistic rates:
     }
 
     fn create_legal_document_prompt(&self, document_type: &str, case_data: &CaseData) -> String {
+        let template_name = match document_type {
+            "central_bank" => Some("legal_document_central_bank.txt"),
+            "financial_authority" => Some("legal_document_financial_authority.txt"),
+            "lawyer_consultation" => Some("legal_document_lawyer_consultation.txt"),
+            _ => None,
+        };
+
+        if let Some(name) = template_name {
+            if let Some(rendered) = self.render_case_template(name, case_data) {
+                return rendered;
+            }
+        }
+
         match document_type {
             "central_bank" => self.create_mnb_complaint_prompt(case_data),
             "financial_authority" => self.create_pbt_complaint_prompt(case_data),
@@ -332,6 +449,10 @@ Tone should be professional but determined, showing case preparation."#,
     }
 
     fn create_action_steps_prompt(&self, case_data: &CaseData) -> String {
+        if let Some(rendered) = self.render_case_template("action_steps.txt", case_data) {
+            return rendered;
+        }
+
         format!(
             r#"Generate a personalized action plan for this Hungarian FX mortgage case.
 

@@ -18,6 +18,74 @@
 
 ---
 
+## 📖 Background | Háttér
+
+### 🇬🇧 English
+
+**The Problem:**
+
+Between 2006-2016, Hungarian banks sold CHF (Swiss Franc) and EUR-denominated mortgages to hundreds of thousands of consumers without properly explaining the exchange rate risk. When the Hungarian forint devalued, monthly payments doubled or tripled. Many borrowers lost their homes.
+
+**2025 - The Turning Point:**
+
+- **April 2025**: CJEU ruled in C-630/23 that entire FX contracts can be declared invalid if the bank didn't clearly explain FX risk
+- **July 2025**: Hungarian Supreme Court (Kúria) issued Uniformity Decision 10/2025, aligning Hungarian law with EU precedent
+- **~43,000+ victims** joined consumer advocacy groups seeking justice
+
+**What This System Does:**
+
+This AI-powered legal research assistant helps lawyers rapidly process FX mortgage cases using the new 2025 precedents:
+1. **OCR documents** - contracts, correspondence, payment history (via Mistral AI)
+2. **Extract violations** - 9 clause types including FX risk, broker liability, insurance breaches
+3. **Match to precedents** - CJEU rulings (C-630/23, C-186/16, C-260/18, C-705/21, C-520/21)
+4. **Calculate damages** - exchange losses, fees, compound interest, opportunity cost
+5. **Generate legal documents** - complaints, motions, settlement demands
+
+**Why Rust?**
+
+| Reason | Explanation |
+|--------|-------------|
+| **Performance** | Legal research needs <500ms responses for precedent matching |
+| **Reliability** | Banking/legal data requires strict correctness - Rust catches errors at compile time |
+| **Single binary** | Easy deployment to lawyers' machines without runtime complexity |
+| **Local-first** | All data stays on user's machine (SQLite + Chroma) - critical for attorney-client privilege |
+| **Memory safety** | No crashes when processing thousands of documents |
+
+---
+
+### 🇭🇺 Magyar
+
+**A Probléma:**
+
+2006 és 2016 között a magyar bankok CHF (svájci frank) és EUR alapú jelzáloghiteleket értékesítettek több százezer fogyasztónak anélkül, hogy megfelelően tájékoztatták volna őket az árfolyamkockázatról. Amikor a forint leértékelődött, a havi törlesztőrészletek megduplázódtak vagy megháromszorozódtak. Sokan elvesztették otthonukat.
+
+**2025 - A Fordulópont:**
+
+- **2025. április**: Az Európai Unió Bírósága (CJEU) a C-630/23 ügyben kimondta, hogy a teljes devizahitel-szerződés érvénytelenné nyilvánítható, ha a bank nem tájékoztatta egyértelműen az ügyfelet az árfolyamkockázatról
+- **2025. július**: A Kúria 10/2025. számú jogegységi határozatával a magyar jogot az EU precedensekhez igazította
+- **~43.000+ károsult** csatlakozott fogyasztóvédelmi szervezetekhez
+
+**Mit Csinál Ez a Rendszer?**
+
+Ez az MI-alapú jogi kutatási asszisztens segíti az ügyvédeket a devizahitel-ügyek gyors feldolgozásában a 2025-ös precedensek alapján:
+1. **Dokumentumok OCR feldolgozása** - szerződések, levelezések, fizetési előzmények (Mistral AI-val)
+2. **Jogsértések kinyerése** - 9 záradéktípus, beleértve az árfolyamkockázatot, közvetítői felelősséget, biztosítási jogsértéseket
+3. **Precedensek illesztése** - CJEU ítéletek (C-630/23, C-186/16, C-260/18, C-705/21, C-520/21)
+4. **Károk kiszámítása** - árfolyamveszteségek, díjak, kamatos kamat, elmaradt haszon
+5. **Jogi dokumentumok generálása** - keresetek, beadványok, egyezségi ajánlatok
+
+**Miért Rust?**
+
+| Ok | Magyarázat |
+|--------|-------------|
+| **Teljesítmény** | A jogi kutatásnak <500ms válaszidő kell a precedens-illesztéshez |
+| **Megbízhatóság** | A banki/jogi adatok szigorú pontosságot igényelnek - a Rust fordítási időben észleli a hibákat |
+| **Egyetlen bináris** | Egyszerű telepítés ügyvédi gépekre futtatókörnyezet nélkül |
+| **Helyi adattárolás** | Minden adat a felhasználó gépén marad (SQLite + Chroma) - kritikus az ügyvéd-ügyfél titoktartáshoz |
+| **Memóriabiztonság** | Nincs összeomlás több ezer dokumentum feldolgozásakor |
+
+---
+
 ## 🤖 **NEW: AI-Powered Case-Agnostic System**
 
 🏛️ **Intelligent legal research assistant for ANY Hungarian foreign-currency mortgage case**

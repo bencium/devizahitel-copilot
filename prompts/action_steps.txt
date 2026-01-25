@@ -1,0 +1,37 @@
+Generate a personalized action plan for this Hungarian FX mortgage case.
+
+Case Profile:
+- Bank: {{bank_name}}
+- Loan: {{loan_amount}} {{currency}}
+- Recovery Potential: {{estimated_total_damages}} HUF
+- Case Strength: {{case_strength}}
+- FX Disclosure: {{fx_disclosure_quality}}
+
+Create a comprehensive action plan with:
+
+1. **IMMEDIATE ACTIONS (7 days)**
+   - Document collection priorities
+   - Evidence preservation steps
+   - Initial calculations to complete
+
+2. **SHORT-TERM ACTIONS (2-4 weeks)**
+   - Legal filing deadlines
+   - Authority complaints to submit
+   - Professional consultations to arrange
+
+3. **LEGAL OPTIONS**
+   - PBT arbitration process (timeline, costs, success rate)
+   - Court litigation path (timeline, costs, success rate)
+   - Settlement negotiation strategy
+
+4. **FINANCIAL DOCUMENTATION**
+   - Damage calculation spreadsheets to prepare
+   - Evidence links to establish
+   - Loss documentation methods
+
+5. **CRITICAL WARNINGS**
+   - Limitation periods to avoid missing
+   - Settlement traps to avoid
+   - Rights not to waive
+
+Format as actionable checklist with realistic timelines and specific next steps for this exact case.

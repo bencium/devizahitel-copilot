@@ -1,14 +1,19 @@
 use std::collections::HashMap;
 use regex::Regex;
+use chrono::Datelike;
+
+use crate::config;
 
 pub struct SimilarityEngine {
     fx_keywords: Vec<String>,
     legal_keywords: Vec<String>,
     transparency_keywords: Vec<String>,
+    config: config::MatchingConfig,
 }
 
 impl SimilarityEngine {
     pub fn new() -> Self {
+        let matching_config = config::load_matching_config();
         Self {
             fx_keywords: vec![
                 "foreign currency".to_string(),
@@ -48,6 +53,7 @@ impl SimilarityEngine {
                 "informacja".to_string(),
                 "ostrzeżenie".to_string(),
             ],
+            config: matching_config,
         }
     }
 
@@ -92,7 +98,7 @@ impl SimilarityEngine {
                 let mut score: f32 = 0.0;
                 for keyword in &self.fx_keywords {
                     if ruling_lower.contains(&keyword.to_lowercase()) {
-                        score += 0.15;
+                        score += self.config.semantic_weights.fx_keyword;
                     }
                 }
                 score.clamp(0.0, 1.0)
@@ -101,7 +107,7 @@ impl SimilarityEngine {
                 let mut score: f32 = 0.0;
                 for keyword in &self.transparency_keywords {
                     if ruling_lower.contains(&keyword.to_lowercase()) {
-                        score += 0.2;
+                        score += self.config.semantic_weights.transparency_keyword;
                     }
                 }
                 score.clamp(0.0, 1.0)
@@ -111,7 +117,7 @@ impl SimilarityEngine {
                 let mut score: f32 = 0.0;
                 for keyword in &self.legal_keywords {
                     if ruling_lower.contains(&keyword.to_lowercase()) {
-                        score += 0.1;
+                        score += self.config.semantic_weights.legal_keyword;
                     }
                 }
                 score.clamp(0.0, 1.0)
@@ -120,33 +126,35 @@ impl SimilarityEngine {
     }
 
     pub fn calculate_precedent_strength(&self, case_year: i32, jurisdiction: &str, citation_count: Option<i32>) -> f32 {
-        let mut strength: f32 = 0.5; // Base strength
+        let cfg = &self.config.precedent_strength;
+        let mut strength: f32 = cfg.base; // Base strength
         
         // Recency bonus (more recent cases are stronger)
-        let years_ago = 2025 - case_year;
-        if years_ago <= 2 {
-            strength += 0.3;
-        } else if years_ago <= 5 {
-            strength += 0.2;
-        } else if years_ago <= 10 {
-            strength += 0.1;
+        let current_year = chrono::Utc::now().year();
+        let years_ago = current_year - case_year;
+        if years_ago <= cfg.recent_years {
+            strength += cfg.bonus_recent;
+        } else if years_ago <= cfg.mid_years {
+            strength += cfg.bonus_mid;
+        } else if years_ago <= cfg.older_years {
+            strength += cfg.bonus_old;
         }
         
         // Jurisdiction bonus
         match jurisdiction {
-            "CJEU" => strength += 0.4, // EU Court of Justice is highest authority
-            "Hungary" | "Poland" | "Romania" | "Croatia" => strength += 0.2, // National courts
+            "CJEU" => strength += cfg.bonus_cjeu, // EU Court of Justice is highest authority
+            "Hungary" | "Poland" | "Romania" | "Croatia" => strength += cfg.bonus_national, // National courts
             _ => {}
         }
         
         // Citation count bonus (if available)
         if let Some(citations) = citation_count {
-            if citations > 100 {
-                strength += 0.2;
-            } else if citations > 50 {
-                strength += 0.1;
-            } else if citations > 10 {
-                strength += 0.05;
+            if citations > cfg.citation_high_threshold {
+                strength += cfg.citation_bonus_high;
+            } else if citations > cfg.citation_mid_threshold {
+                strength += cfg.citation_bonus_mid;
+            } else if citations > cfg.citation_low_threshold {
+                strength += cfg.citation_bonus_low;
             }
         }
         
@@ -194,37 +202,38 @@ impl SimilarityEngine {
     }
 
     pub fn calculate_clause_criticality(&self, clause_text: &str, clause_type: &str) -> f32 {
-        let mut criticality: f32 = 0.3; // Base criticality
+        let cfg = &self.config.criticality;
+        let mut criticality: f32 = cfg.base; // Base criticality
         
         let text_lower = clause_text.to_lowercase();
         
         // FX risk clauses are inherently critical
         if clause_type == "fx_risk" {
-            criticality = 0.8;
+            criticality = cfg.fx_base;
             
             // Boost if no warning language found
             let warning_terms = ["warning", "risk", "figyelmeztetés", "kockázat", "ostrzeżenie"];
             let has_warning = warning_terms.iter().any(|&term| text_lower.contains(term));
             if !has_warning {
-                criticality += 0.2; // More critical if no warning
+                criticality += cfg.fx_no_warning_bonus; // More critical if no warning
             }
         }
         
         // Transparency issues
         if clause_type == "transparency" {
             if text_lower.contains("nem") && text_lower.contains("tájékoztat") {
-                criticality = 0.9; // "nem tájékoztatott" = very critical
+                criticality = cfg.transparency_no_inform; // "nem tájékoztatott" = very critical
             }
         }
         
         // Unilateral modification clauses
         if text_lower.contains("egyoldalú") || text_lower.contains("unilateral") {
-            criticality += 0.3;
+            criticality += cfg.unilateral_bonus;
         }
         
         // Bank discretion clauses
         if text_lower.contains("bank dönt") || text_lower.contains("bank discretion") {
-            criticality += 0.2;
+            criticality += cfg.bank_discretion_bonus;
         }
         
         criticality.clamp(0.0, 1.0)
@@ -253,7 +262,7 @@ impl SimilarityEngine {
         for keyword in &self.fx_keywords {
             let keyword_lower = keyword.to_lowercase();
             if text1_lower.contains(&keyword_lower) && text2_lower.contains(&keyword_lower) {
-                bonus += 0.1;
+                bonus += self.config.keyword_bonus.fx;
             }
         }
         
@@ -261,7 +270,7 @@ impl SimilarityEngine {
         for keyword in &self.legal_keywords {
             let keyword_lower = keyword.to_lowercase();
             if text1_lower.contains(&keyword_lower) && text2_lower.contains(&keyword_lower) {
-                bonus += 0.05;
+                bonus += self.config.keyword_bonus.legal;
             }
         }
         
@@ -269,21 +278,22 @@ impl SimilarityEngine {
         for keyword in &self.transparency_keywords {
             let keyword_lower = keyword.to_lowercase();
             if text1_lower.contains(&keyword_lower) && text2_lower.contains(&keyword_lower) {
-                bonus += 0.08;
+                bonus += self.config.keyword_bonus.transparency;
             }
         }
         
-        bonus.clamp(0.0, 0.5) // Cap the bonus
+        bonus.clamp(0.0, self.config.keyword_bonus.cap) // Cap the bonus
     }
 
     pub fn generate_similarity_explanation(&self, score: f32, shared_terms: &[String]) -> String {
-        let quality = if score > 0.8 {
+        let thresholds = &self.config.similarity_explanation;
+        let quality = if score > thresholds.excellent {
             "very high"
-        } else if score > 0.6 {
+        } else if score > thresholds.good {
             "high"
-        } else if score > 0.4 {
+        } else if score > thresholds.moderate {
             "moderate"
-        } else if score > 0.2 {
+        } else if score > thresholds.weak {
             "low"
         } else {
             "very low"

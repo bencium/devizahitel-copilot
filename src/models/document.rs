@@ -41,7 +41,7 @@ pub struct DocumentProcessingResult {
     pub confidence_score: f32,
 }
 
-#[derive(Debug, Serialize, Deserialize, FromRow)]
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct ExtractedClause {
     pub id: Uuid,
     pub document_id: Uuid,
@@ -58,12 +58,17 @@ pub struct ExtractedClause {
 
 impl Document {
     pub fn new(request: DocumentUploadRequest) -> Self {
+        Self::new_with_size(request, 0)
+    }
+
+    /// Create a new document with pre-calculated file size (CODEX fix: file_size was always 0)
+    pub fn new_with_size(request: DocumentUploadRequest, file_size: i64) -> Self {
         let now = Utc::now();
         Self {
             id: Uuid::new_v4(),
             filename: request.filename,
             content_type: request.content_type,
-            file_size: 0, // Will be calculated after processing
+            file_size,
             original_text: None,
             extracted_text: None,
             document_type: request.document_type,

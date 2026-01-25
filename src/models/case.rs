@@ -45,7 +45,7 @@ pub struct CaseSearchRequest {
     pub limit: Option<i32>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CaseMatch {
     pub case: LegalCase,
     pub similarity_score: f32,

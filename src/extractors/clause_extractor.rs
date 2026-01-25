@@ -350,8 +350,47 @@ impl ClauseExtractor {
         let half_context = context_length / 2;
         let context_start = start.saturating_sub(half_context);
         let context_end = std::cmp::min(end + half_context, text.len());
-        
-        text[context_start..context_end].to_string()
+
+        // CODEX fix: Use UTF-8 safe slicing to avoid panic on Hungarian multi-byte chars (ő, ű, á, é)
+        let safe_start = Self::find_safe_utf8_boundary(text, context_start, false);
+        let safe_end = Self::find_safe_utf8_boundary(text, context_end, true);
+
+        text[safe_start..safe_end].to_string()
+    }
+
+    /// Find nearest valid UTF-8 boundary to avoid panic on multi-byte characters.
+    /// If `search_forward` is true, search forward for end boundary; otherwise backward for start.
+    fn find_safe_utf8_boundary(text: &str, byte_index: usize, search_forward: bool) -> usize {
+        if byte_index >= text.len() {
+            return text.len();
+        }
+        if byte_index == 0 {
+            return 0;
+        }
+
+        // Check if we're already at a valid boundary
+        if text.is_char_boundary(byte_index) {
+            return byte_index;
+        }
+
+        // Search for nearest valid boundary
+        if search_forward {
+            // For end boundary, search forward
+            for i in byte_index..=text.len() {
+                if text.is_char_boundary(i) {
+                    return i;
+                }
+            }
+            text.len()
+        } else {
+            // For start boundary, search backward
+            for i in (0..byte_index).rev() {
+                if text.is_char_boundary(i) {
+                    return i;
+                }
+            }
+            0
+        }
     }
 
     fn calculate_fx_confidence(&self, context: &str) -> f32 {

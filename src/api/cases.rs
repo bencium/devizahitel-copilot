@@ -6,23 +6,70 @@ use crate::models::{CaseSearchRequest};
 use crate::db;
 use serde_json::json;
 
+/// Get cases with optional filters (CODEX fix: CaseQuery filters were ignored)
 pub async fn get_cases(
     pool: web::Data<SqlitePool>,
     query: web::Query<CaseQuery>,
 ) -> Result<HttpResponse> {
     let pool = pool.get_ref();
-    
-    match db::cases::get_all_cases(pool, query.limit).await {
-        Ok(cases) => Ok(HttpResponse::Ok().json(json!({
-            "cases": cases,
-            "total": cases.len()
-        }))),
-        Err(e) => {
-            log::error!("Failed to fetch cases: {}", e);
-            Ok(HttpResponse::InternalServerError().json(json!({
-                "error": "Failed to fetch cases",
-                "details": e.to_string()
-            })))
+
+    // If any filters provided, use search_cases; otherwise get_all_cases
+    let has_filters = query.country.is_some() || query.case_type.is_some() || query.fx_only.unwrap_or(false);
+
+    if has_filters {
+        // Convert CaseQuery to CaseSearchRequest to use filtered search
+        let search_request = CaseSearchRequest {
+            query: String::new(), // Empty query means match all
+            country: query.country.clone(),
+            currency: if query.fx_only.unwrap_or(false) {
+                Some("CHF,EUR,USD,GBP".to_string()) // Common FX currencies
+            } else {
+                None
+            },
+            date_from: None,
+            date_to: None,
+            case_type: query.case_type.clone(),
+            limit: query.limit,
+        };
+
+        match db::cases::search_cases(pool, search_request).await {
+            Ok(mut cases) => {
+                // Additional filter for fx_only if needed
+                if query.fx_only.unwrap_or(false) {
+                    cases.retain(|c| c.is_foreign_currency_case());
+                }
+                Ok(HttpResponse::Ok().json(json!({
+                    "cases": cases,
+                    "total": cases.len(),
+                    "filters_applied": {
+                        "country": query.country,
+                        "case_type": query.case_type,
+                        "fx_only": query.fx_only.unwrap_or(false)
+                    }
+                })))
+            },
+            Err(e) => {
+                log::error!("Failed to fetch filtered cases: {}", e);
+                Ok(HttpResponse::InternalServerError().json(json!({
+                    "error": "Failed to fetch cases",
+                    "details": e.to_string()
+                })))
+            }
+        }
+    } else {
+        // No filters, use simple get_all_cases
+        match db::cases::get_all_cases(pool, query.limit).await {
+            Ok(cases) => Ok(HttpResponse::Ok().json(json!({
+                "cases": cases,
+                "total": cases.len()
+            }))),
+            Err(e) => {
+                log::error!("Failed to fetch cases: {}", e);
+                Ok(HttpResponse::InternalServerError().json(json!({
+                    "error": "Failed to fetch cases",
+                    "details": e.to_string()
+                })))
+            }
         }
     }
 }

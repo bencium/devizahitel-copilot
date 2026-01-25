@@ -27,6 +27,17 @@ if [ ! -d "ocr_output" ]; then
     mkdir -p ocr_output
 fi
 
+# Load environment variables for both OCR and server
+export $(cat .env | grep -v '^#' | xargs)
+
+# Start OCR processor in background (optional but recommended)
+if [ -d "mistral_ocr_processor" ]; then
+    echo "🧠 Starting OCR processor in background..."
+    python3 mistral_ocr_processor/main.py --input-dir documents_to_process --output-dir ocr_output --resume &
+    OCR_PID=$!
+    echo "🧠 OCR processor running (PID $OCR_PID)"
+fi
+
 echo "🔍 Checking OCR documents..."
 DOC_COUNT=$(find ocr_output -name "*.md" -o -name "*.txt" -o -name "*.rtf" | wc -l)
 echo "📄 Found $DOC_COUNT documents in ocr_output folder"
@@ -49,5 +60,4 @@ echo "   ✅ User override capabilities"
 echo ""
 
 # Load environment variables and start the AI server
-export $(cat .env | grep -v '^#' | xargs)
 cargo run --bin devizahitel_legal_research_ai
