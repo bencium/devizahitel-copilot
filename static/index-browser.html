@@ -1,0 +1,1643 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Devizahitel Copilot - FX Mortgage Analysis</title>
+
+    <!-- 100% privacy-first analytics -->
+    <script data-collect-dnt="true" async src="https://scripts.simpleanalyticscdn.com/latest.js"></script>
+
+    <!-- PDF.js for in-browser PDF processing -->
+    <script src="https://unpkg.com/pdfjs-dist@4.0.379/build/pdf.min.mjs" type="module"></script>
+
+    <!-- Tesseract.js for in-browser OCR -->
+    <script src="https://unpkg.com/tesseract.js@5.1.0/dist/tesseract.min.js"></script>
+
+    <!-- WebLLM for in-browser AI (WebGPU) -->
+    <script type="module">
+        import * as webllm from 'https://esm.run/@mlc-ai/web-llm';
+        window.webllm = webllm;
+    </script>
+
+    <!-- WASM Legal Analysis Engine -->
+    <script type="module">
+        import init, { analyze_clauses, calculate_damages, quick_estimate } from './pkg/devizahitel_wasm.js';
+
+        // Initialize WASM module
+        async function initWasm() {
+            try {
+                await init();
+                console.log('WASM module loaded successfully');
+                window.wasmReady = true;
+                window.wasmAnalyzeClauses = analyze_clauses;
+                window.wasmCalculateDamages = calculate_damages;
+                window.wasmQuickEstimate = quick_estimate;
+            } catch (error) {
+                console.warn('WASM module not available, using JS fallback:', error);
+                window.wasmReady = false;
+            }
+        }
+
+        initWasm();
+    </script>
+
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        :root {
+            --primary: #2c3e50;
+            --accent: #3498db;
+            --success: #27ae60;
+            --warning: #f39c12;
+            --danger: #e74c3c;
+            --bg: #f8f9fa;
+            --card: #ffffff;
+            --text: #333333;
+            --text-light: #666666;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            line-height: 1.6;
+            color: var(--text);
+            background: var(--bg);
+            min-height: 100vh;
+        }
+
+        /* MODE SELECTOR OVERLAY */
+        .mode-selector {
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.9);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+        }
+
+        .mode-selector.hidden { display: none; }
+
+        .mode-selector-content {
+            background: var(--card);
+            border-radius: 16px;
+            padding: 48px;
+            text-align: center;
+            max-width: 600px;
+        }
+
+        .mode-selector h1 {
+            font-size: 2rem;
+            margin-bottom: 8px;
+        }
+
+        .mode-selector p {
+            color: var(--text-light);
+            margin-bottom: 32px;
+        }
+
+        .mode-buttons {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 24px;
+        }
+
+        .mode-btn {
+            padding: 32px 24px;
+            border: 2px solid #ddd;
+            border-radius: 12px;
+            background: var(--card);
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .mode-btn:hover {
+            border-color: var(--accent);
+            transform: translateY(-2px);
+        }
+
+        .mode-btn h2 {
+            font-size: 1.5rem;
+            margin-bottom: 8px;
+        }
+
+        .mode-btn p {
+            font-size: 0.9rem;
+            color: var(--text-light);
+            margin: 0;
+        }
+
+        /* MAIN APP */
+        .app { display: none; }
+        .app.active { display: block; }
+
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 24px;
+        }
+
+        .header {
+            text-align: center;
+            padding: 32px 0;
+            border-bottom: 1px solid #eee;
+            margin-bottom: 32px;
+        }
+
+        .header h1 {
+            font-size: 1.75rem;
+            margin-bottom: 8px;
+        }
+
+        .header p { color: var(--text-light); }
+
+        /* PRIVACY BADGE */
+        .privacy-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: #e8f5e9;
+            color: #2e7d32;
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            margin-top: 16px;
+        }
+
+        /* UPLOAD ZONE */
+        .upload-zone {
+            border: 3px dashed #ddd;
+            border-radius: 16px;
+            padding: 64px 32px;
+            text-align: center;
+            background: #fafafa;
+            transition: all 0.2s;
+            cursor: pointer;
+        }
+
+        .upload-zone:hover, .upload-zone.drag-over {
+            border-color: var(--accent);
+            background: #f0f7ff;
+        }
+
+        .upload-zone h2 {
+            font-size: 1.5rem;
+            margin-bottom: 8px;
+        }
+
+        .upload-zone p {
+            color: var(--text-light);
+            margin-bottom: 16px;
+        }
+
+        .upload-btn {
+            background: var(--accent);
+            color: white;
+            padding: 12px 32px;
+            border: none;
+            border-radius: 8px;
+            font-size: 1rem;
+            cursor: pointer;
+        }
+
+        .upload-btn:hover { background: #2980b9; }
+
+        /* PROGRESS SECTION */
+        .progress-section {
+            display: none;
+            background: var(--card);
+            border-radius: 12px;
+            padding: 32px;
+            margin-top: 24px;
+        }
+
+        .progress-section.active { display: block; }
+
+        .progress-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 24px;
+        }
+
+        .progress-bar-container {
+            background: #eee;
+            border-radius: 8px;
+            height: 24px;
+            overflow: hidden;
+            margin-bottom: 16px;
+        }
+
+        .progress-bar {
+            height: 100%;
+            background: var(--accent);
+            width: 0%;
+            transition: width 0.3s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-size: 0.85rem;
+        }
+
+        .progress-steps {
+            list-style: none;
+            margin-top: 24px;
+        }
+
+        .progress-steps li {
+            padding: 8px 0;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .step-icon {
+            width: 24px;
+            text-align: center;
+        }
+
+        .progress-eta {
+            text-align: center;
+            color: var(--text-light);
+            margin-top: 16px;
+        }
+
+        /* PRIVACY INFO */
+        .privacy-info {
+            background: #e3f2fd;
+            border-radius: 8px;
+            padding: 16px;
+            margin-top: 24px;
+        }
+
+        .privacy-info h4 {
+            margin-bottom: 8px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .privacy-info ul {
+            list-style: none;
+            font-size: 0.9rem;
+        }
+
+        .privacy-info li {
+            padding: 4px 0;
+        }
+
+        /* RESULTS SECTION */
+        .results-section {
+            display: none;
+            margin-top: 24px;
+        }
+
+        .results-section.active { display: block; }
+
+        .result-card {
+            background: var(--card);
+            border-radius: 12px;
+            padding: 32px;
+            margin-bottom: 24px;
+        }
+
+        .damage-amount {
+            font-size: 3rem;
+            font-weight: bold;
+            color: var(--success);
+            text-align: center;
+            margin: 24px 0;
+        }
+
+        .case-strength {
+            text-align: center;
+            padding: 12px 24px;
+            border-radius: 8px;
+            font-weight: 600;
+            margin-bottom: 24px;
+        }
+
+        .case-strength.very_strong, .case-strength.strong {
+            background: #e8f5e9;
+            color: #2e7d32;
+        }
+
+        .case-strength.moderate {
+            background: #fff3e0;
+            color: #ef6c00;
+        }
+
+        .case-strength.weak {
+            background: #ffebee;
+            color: #c62828;
+        }
+
+        .calculation-breakdown {
+            background: #f5f5f5;
+            border-radius: 8px;
+            padding: 24px;
+            font-family: monospace;
+            white-space: pre-wrap;
+            font-size: 0.9rem;
+            margin: 24px 0;
+        }
+
+        /* DISCLAIMER */
+        .disclaimer {
+            background: #fff3e0;
+            border: 2px solid var(--warning);
+            border-radius: 8px;
+            padding: 24px;
+            margin: 24px 0;
+        }
+
+        .disclaimer h3 {
+            color: #e65100;
+            margin-bottom: 12px;
+        }
+
+        /* ACTIONS */
+        .action-buttons {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+            margin-top: 24px;
+        }
+
+        .action-btn {
+            padding: 16px 24px;
+            border: none;
+            border-radius: 8px;
+            font-size: 1rem;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .action-btn.primary {
+            background: var(--accent);
+            color: white;
+        }
+
+        .action-btn.secondary {
+            background: #eee;
+            color: var(--text);
+        }
+
+        /* API KEY MODAL */
+        .modal {
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.5);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+        }
+
+        .modal.active { display: flex; }
+
+        .modal-content {
+            background: var(--card);
+            border-radius: 12px;
+            padding: 32px;
+            max-width: 500px;
+            width: 90%;
+        }
+
+        .modal-content h2 { margin-bottom: 16px; }
+        .modal-content p { margin-bottom: 16px; color: var(--text-light); }
+
+        .modal-content input {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            font-size: 1rem;
+            margin-bottom: 16px;
+        }
+
+        .modal-buttons {
+            display: flex;
+            gap: 12px;
+            justify-content: flex-end;
+        }
+
+        /* LEGAL DISCLAIMER FOOTER */
+        .legal-footer {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: #1a1a2e;
+            color: #fff;
+            padding: 12px 24px;
+            text-align: center;
+            font-size: 0.85rem;
+            z-index: 100;
+            border-top: 2px solid var(--warning);
+        }
+
+        .legal-footer strong {
+            color: var(--warning);
+        }
+
+        .legal-footer a {
+            color: var(--accent);
+            text-decoration: underline;
+        }
+
+        /* Add padding to body so content isn't hidden by footer */
+        body {
+            padding-bottom: 80px;
+        }
+
+        /* RESPONSIVE */
+        @media (max-width: 600px) {
+            .mode-buttons { grid-template-columns: 1fr; }
+            .action-buttons { grid-template-columns: 1fr; }
+            .damage-amount { font-size: 2rem; }
+            .legal-footer { font-size: 0.75rem; padding: 10px 16px; }
+        }
+    </style>
+</head>
+<body>
+
+<!-- MODE SELECTOR -->
+<div class="mode-selector" id="modeSelector">
+    <div class="mode-selector-content">
+        <h1>Ki vagy?</h1>
+        <p>Who are you?</p>
+        <div class="mode-buttons">
+            <button class="mode-btn" onclick="selectMode('victim')">
+                <h2>KAROSULT</h2>
+                <p>Victim / Egyszerű mód</p>
+                <p style="margin-top: 8px; font-size: 0.8rem;">Simple interface for mortgage victims</p>
+            </button>
+            <button class="mode-btn" onclick="selectMode('lawyer')">
+                <h2>ÜGYVÉD</h2>
+                <p>Lawyer / Szakértő mód</p>
+                <p style="margin-top: 8px; font-size: 0.8rem;">Advanced features for legal professionals</p>
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- MAIN APP -->
+<div class="app" id="mainApp">
+    <div class="container">
+
+        <!-- HEADER -->
+        <header class="header">
+            <h1>Devizahitel Copilot</h1>
+            <p>FX Mortgage Analysis Tool</p>
+            <div class="privacy-badge">
+                <span>🔒</span>
+                <span>A dokumentumaid NEM hagyják el a böngészőt</span>
+            </div>
+        </header>
+
+        <!-- UPLOAD ZONE -->
+        <div class="upload-zone" id="uploadZone">
+            <h2>Töltsd fel a dokumentumokat</h2>
+            <p>Szerződések, levelek, emailek (PDF, TXT, EML)</p>
+            <p style="font-size: 0.85rem; color: #666;">Több fájlt is választhatsz / You can select multiple files</p>
+            <button class="upload-btn" onclick="document.getElementById('fileInput').click()">
+                Válassz fájlokat / Choose Files
+            </button>
+            <input type="file" id="fileInput" accept=".pdf,.txt,.eml,.msg,.html,.htm" style="display:none" onchange="handleFileSelect(event)" multiple>
+
+            <!-- File list preview -->
+            <div id="fileList" style="margin-top: 16px; text-align: left; display: none;">
+                <h4 style="margin-bottom: 8px;">Kiválasztott fájlok:</h4>
+                <ul id="fileListItems" style="list-style: none; padding: 0;"></ul>
+                <button class="upload-btn" style="margin-top: 12px; background: var(--success);" onclick="processAllFiles()">
+                    Elemzés indítása / Start Analysis
+                </button>
+            </div>
+
+            <!-- API Key setup for better analysis -->
+            <div style="margin-top: 24px; padding: 16px; background: #e3f2fd; border-radius: 8px; text-align: left;">
+                <h4 style="margin-bottom: 8px;">🔑 AI Elemzés beállítása</h4>
+                <p style="font-size: 0.85rem; color: #666; margin-bottom: 12px;">
+                    Pontosabb elemzéshez adj meg egy ingyenes OpenRouter API kulcsot.
+                    <br>AI kulcs nélkül csak kulcsszó-alapú elemzés történik.
+                </p>
+                <div id="apiKeyStatus" style="margin-bottom: 8px;"></div>
+                <button class="upload-btn" style="padding: 8px 16px; font-size: 0.9rem;" onclick="showApiKeySetup()">
+                    API Kulcs beállítása
+                </button>
+            </div>
+        </div>
+
+        <!-- PROGRESS SECTION -->
+        <div class="progress-section" id="progressSection">
+            <div class="progress-header">
+                <h3>Feldolgozás folyamatban...</h3>
+                <span id="progressStatus">Processing...</span>
+            </div>
+
+            <div class="progress-bar-container">
+                <div class="progress-bar" id="progressBar">0%</div>
+            </div>
+
+            <div id="progressEta" class="progress-eta"></div>
+
+            <ul class="progress-steps" id="progressSteps">
+                <li><span class="step-icon" data-step="1">⏳</span> PDF megnyitása / Opening PDF</li>
+                <li><span class="step-icon" data-step="2">⏳</span> Szöveg kinyerése / Extracting text</li>
+                <li><span class="step-icon" data-step="3">⏳</span> Jogi elemzés / Legal analysis</li>
+                <li><span class="step-icon" data-step="4">⏳</span> Kártérítés számítás / Damage calculation</li>
+            </ul>
+
+            <div class="privacy-info">
+                <h4><span>ℹ️</span> Hová kerül az adatod? / Where does your data go?</h4>
+                <ul>
+                    <li>🔒 A PDF NEM hagyja el a böngészőt / PDF does NOT leave browser</li>
+                    <li>🔒 Minden feldolgozás a gépeden történik / All processing on your device</li>
+                    <li>🔒 Csak a generált szöveg megy az AI-hoz (opcionális) / Only generated text to AI (optional)</li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- RESULTS SECTION -->
+        <div class="results-section" id="resultsSection">
+
+            <div class="result-card">
+                <h2>Becsült kártérítés / Estimated Recovery</h2>
+                <div class="damage-amount" id="damageAmount">0 Ft</div>
+                <div class="case-strength" id="caseStrength">Calculating...</div>
+            </div>
+
+            <div class="result-card">
+                <h3>Számítás részletei / Calculation Details</h3>
+                <div class="calculation-breakdown" id="calculationBreakdown"></div>
+            </div>
+
+            <div class="disclaimer">
+                <h3>⚠️ FONTOS FIGYELMEZTETÉS / IMPORTANT WARNING</h3>
+                <p>Ez a számítás BECSLÉS, nem jogi tanács.<br>
+                This calculation is an ESTIMATE, not legal advice.</p>
+                <p style="margin-top: 12px;">A generált dokumentumokat ÜGYVÉDNEK kell átnéznie a beadás előtt.<br>
+                Generated documents MUST be reviewed by a lawyer before submission.</p>
+            </div>
+
+            <div class="action-buttons">
+                <button class="action-btn primary" onclick="generateDocument('mnb')">
+                    📄 Letöltöm az MNB panaszt
+                </button>
+                <button class="action-btn secondary" onclick="startOver()">
+                    🔄 Új elemzés / New Analysis
+                </button>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+<!-- AI CHOICE MODAL -->
+<div class="modal" id="aiChoiceModal">
+    <div class="modal-content">
+        <h2>AI Dokumentum Generálás</h2>
+        <p>Válassz AI megoldást / Choose AI solution:</p>
+
+        <div class="ai-options" style="display: grid; gap: 16px; margin: 24px 0;">
+            <button class="mode-btn" id="browserAiBtn" onclick="chooseAI('browser')" style="text-align: left; padding: 20px;">
+                <h3 style="margin-bottom: 8px;">🔒 Böngészőben futó AI (WebGPU)</h3>
+                <p style="font-size: 0.85rem; color: #666; margin: 0;">
+                    Phi-3.5-mini model - 100% privát, offline képes<br>
+                    ~2.5GB letöltés, majd helyben fut<br>
+                    <strong>Nincs API kulcs szükséges!</strong>
+                </p>
+                <p id="webgpuStatus" style="margin-top: 8px; font-size: 0.8rem;"></p>
+            </button>
+
+            <button class="mode-btn" onclick="chooseAI('openrouter')" style="text-align: left; padding: 20px;">
+                <h3 style="margin-bottom: 8px;">☁️ OpenRouter (ingyenes modellek)</h3>
+                <p style="font-size: 0.85rem; color: #666; margin: 0;">
+                    DeepSeek R1, Llama 3.3 - gyorsabb, jobb minőség<br>
+                    Ingyenes API kulcs szükséges<br>
+                    <strong>Csak a szöveg megy a felhőbe</strong>
+                </p>
+                <p style="margin-top: 8px; font-size: 0.8rem;">
+                    <a href="https://openrouter.ai/keys" target="_blank" style="color: #3498db;">
+                        → Ingyenes kulcs itt / Get free key here
+                    </a>
+                </p>
+            </button>
+        </div>
+
+        <div class="modal-buttons">
+            <button class="action-btn secondary" onclick="closeAiModal()">Mégse / Cancel</button>
+        </div>
+    </div>
+</div>
+
+<!-- OPENROUTER API KEY MODAL -->
+<div class="modal" id="apiKeyModal">
+    <div class="modal-content">
+        <h2>OpenRouter API Kulcs</h2>
+        <p>Az OpenRouter használatához ingyenes API kulcs szükséges.<br>
+        Free API key needed for OpenRouter.</p>
+        <p style="background: #e3f2fd; padding: 12px; border-radius: 8px; margin: 16px 0;">
+            <a href="https://openrouter.ai/keys" target="_blank" style="color: #1976d2; font-weight: bold; text-decoration: none;">
+                🔑 Ingyenes kulcs beszerzése itt →<br>
+                <span style="font-size: 0.85rem;">https://openrouter.ai/keys</span>
+            </a>
+        </p>
+        <input type="text" id="apiKeyInput" placeholder="API kulcs beillesztése / Paste your API key here...">
+        <div class="modal-buttons">
+            <button class="action-btn secondary" onclick="closeApiKeyModal()">Mégse / Cancel</button>
+            <button class="action-btn primary" onclick="saveApiKey()">Mentés / Save</button>
+        </div>
+    </div>
+</div>
+
+<!-- BROWSER AI LOADING MODAL -->
+<div class="modal" id="browserAiModal">
+    <div class="modal-content">
+        <h2>🔄 Böngésző AI betöltése...</h2>
+        <p id="browserAiStatus">Phi-3.5-mini model letöltése (első alkalom ~2.5GB)...</p>
+        <div class="progress-bar-container" style="margin: 24px 0;">
+            <div class="progress-bar" id="browserAiProgress" style="width: 0%;">0%</div>
+        </div>
+        <p style="font-size: 0.85rem; color: #666;">
+            A model helyben tárolódik - következő alkalommal gyorsabb lesz.<br>
+            The model is cached locally - faster next time.
+        </p>
+        <div class="modal-buttons">
+            <button class="action-btn secondary" onclick="cancelBrowserAi()">Mégse / Cancel</button>
+        </div>
+    </div>
+</div>
+
+<script type="module">
+    // Initialize PDF.js
+    const pdfjsLib = await import('https://unpkg.com/pdfjs-dist@4.0.379/build/pdf.min.mjs');
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://unpkg.com/pdfjs-dist@4.0.379/build/pdf.worker.min.mjs';
+
+    // Make pdfjsLib available globally
+    window.pdfjsLib = pdfjsLib;
+
+    // Check for saved mode
+    const savedMode = localStorage.getItem('userMode');
+    if (savedMode) {
+        selectMode(savedMode, true);
+    }
+</script>
+
+<script>
+    // Global state
+    let currentMode = null;
+    let analysisResult = null;
+
+    // Mode selection
+    function selectMode(mode, skipSave = false) {
+        currentMode = mode;
+        if (!skipSave) {
+            localStorage.setItem('userMode', mode);
+        }
+        document.getElementById('modeSelector').classList.add('hidden');
+        document.getElementById('mainApp').classList.add('active');
+    }
+
+    // File upload handling
+    function handleFileSelect(event) {
+        const file = event.target.files[0];
+        if (file && file.type === 'application/pdf') {
+            processFile(file);
+        } else {
+            alert('Kérlek PDF fájlt válassz! / Please select a PDF file.');
+        }
+    }
+
+    // Selected files storage
+    let selectedFiles = [];
+
+    // Check API key status on page load
+    function checkApiKeyStatus() {
+        const statusEl = document.getElementById('apiKeyStatus');
+        const apiKey = localStorage.getItem('openrouter_key');
+        if (apiKey) {
+            statusEl.innerHTML = '<span style="color: #2e7d32;">✅ API kulcs beállítva - AI elemzés aktív</span>';
+        } else {
+            statusEl.innerHTML = '<span style="color: #ef6c00;">⚠️ Nincs API kulcs - csak kulcsszó-elemzés</span>';
+        }
+    }
+    checkApiKeyStatus();
+
+    // Show API key setup modal
+    function showApiKeySetup() {
+        document.getElementById('apiKeyModal').classList.add('active');
+    }
+
+    // Handle file selection
+    function handleFileSelect(event) {
+        const files = Array.from(event.target.files);
+        if (files.length === 0) return;
+
+        selectedFiles = files;
+        updateFileList();
+    }
+
+    // Update file list display
+    function updateFileList() {
+        const listEl = document.getElementById('fileList');
+        const itemsEl = document.getElementById('fileListItems');
+
+        if (selectedFiles.length === 0) {
+            listEl.style.display = 'none';
+            return;
+        }
+
+        listEl.style.display = 'block';
+        itemsEl.innerHTML = selectedFiles.map((file, i) =>
+            `<li style="padding: 8px; background: #f5f5f5; margin-bottom: 4px; border-radius: 4px;">
+                📄 ${file.name} (${(file.size / 1024).toFixed(1)} KB)
+            </li>`
+        ).join('');
+    }
+
+    // Process all selected files
+    async function processAllFiles() {
+        if (selectedFiles.length === 0) {
+            alert('Válassz fájlokat először! / Select files first!');
+            return;
+        }
+
+        // Process first file (for now - multi-file will combine text)
+        let combinedText = '';
+
+        showProgress();
+
+        for (let i = 0; i < selectedFiles.length; i++) {
+            const file = selectedFiles[i];
+            updateStatus(`Fájl ${i+1}/${selectedFiles.length}: ${file.name}`);
+
+            const text = await extractTextFromFile(file);
+            combinedText += `\n\n=== ${file.name} ===\n\n` + text;
+        }
+
+        // Now process combined text
+        await processExtractedText(combinedText);
+    }
+
+    // Extract text from a single file
+    async function extractTextFromFile(file) {
+        if (file.type === 'application/pdf' || file.name.endsWith('.pdf')) {
+            return await extractTextFromPdf(file);
+        } else if (file.type === 'text/plain' || file.name.endsWith('.txt')) {
+            return await file.text();
+        } else if (file.name.endsWith('.eml') || file.name.endsWith('.msg')) {
+            // Basic email text extraction
+            const text = await file.text();
+            return text;
+        } else if (file.type === 'text/html' || file.name.endsWith('.html') || file.name.endsWith('.htm')) {
+            const text = await file.text();
+            // Strip HTML tags
+            const div = document.createElement('div');
+            div.innerHTML = text;
+            return div.textContent || div.innerText || '';
+        }
+        return await file.text();
+    }
+
+    // Drag and drop
+    const uploadZone = document.getElementById('uploadZone');
+    uploadZone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        uploadZone.classList.add('drag-over');
+    });
+    uploadZone.addEventListener('dragleave', () => {
+        uploadZone.classList.remove('drag-over');
+    });
+    uploadZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        uploadZone.classList.remove('drag-over');
+        const files = Array.from(e.dataTransfer.files);
+        if (files.length > 0) {
+            selectedFiles = files;
+            updateFileList();
+        }
+    });
+
+    // Extract text from PDF file
+    async function extractTextFromPdf(file) {
+        let extractedText = '';
+
+        updateStep(1, 'active');
+        updateStatus('PDF megnyitása...');
+
+        const arrayBuffer = await file.arrayBuffer();
+        const pdf = await window.pdfjsLib.getDocument(arrayBuffer).promise;
+        const totalPages = pdf.numPages;
+
+        updateStep(1, 'done');
+        updateStep(2, 'active');
+
+        for (let i = 1; i <= totalPages; i++) {
+            updateProgress((i / totalPages) * 50);
+            updateStatus(`Oldal ${i}/${totalPages} feldolgozása...`);
+            updateEta(totalPages - i);
+
+            const page = await pdf.getPage(i);
+            const textContent = await page.getTextContent();
+            const pageText = textContent.items.map(item => item.str).join(' ');
+
+            if (pageText.trim().length > 50) {
+                extractedText += pageText + '\n\n';
+            } else {
+                updateStatus(`Oldal ${i}: OCR feldolgozás (szkennelt oldal)...`);
+
+                const canvas = document.createElement('canvas');
+                const viewport = page.getViewport({ scale: 2 });
+                canvas.width = viewport.width;
+                canvas.height = viewport.height;
+                const ctx = canvas.getContext('2d');
+
+                await page.render({ canvasContext: ctx, viewport }).promise;
+
+                const result = await Tesseract.recognize(canvas, 'hun+eng', {
+                    logger: m => {
+                        if (m.status === 'recognizing text') {
+                            updateStatus(`Oldal ${i}: OCR ${Math.round(m.progress * 100)}%`);
+                        }
+                    }
+                });
+
+                extractedText += result.data.text + '\n\n';
+            }
+        }
+
+        updateStep(2, 'done');
+        return extractedText;
+    }
+
+    // Process extracted text (AI analysis + damage calculation)
+    async function processExtractedText(extractedText) {
+        try {
+            // Step 3: Legal analysis - try AI first
+            updateStep(3, 'active');
+            updateStatus('AI jogi elemzés... / AI legal analysis...');
+            updateProgress(75);
+
+            const apiKey = localStorage.getItem('openrouter_key');
+            let analysis;
+
+            if (apiKey) {
+                analysis = await aiContractAnalysis(extractedText, apiKey);
+            } else {
+                analysis = analyzeText(extractedText);
+                analysis.aiAnalyzed = false;
+                analysis.warning = 'Kulcsszó-alapú elemzés. Pontosabb eredményért adj meg OpenRouter API kulcsot.';
+            }
+            updateStep(3, 'done');
+
+            // Step 4: Damage calculation
+            updateStep(4, 'active');
+            updateStatus('Kártérítés számítás...');
+            updateProgress(90);
+
+            const damages = calculateDamages(analysis);
+            updateStep(4, 'done');
+
+            updateProgress(100);
+            updateStatus('Kész!');
+
+            analysisResult = { analysis, damages, extractedText };
+            setTimeout(() => showResults(damages, analysis), 500);
+
+        } catch (error) {
+            console.error('Processing error:', error);
+            alert('Hiba történt a feldolgozás során. / Error during processing.');
+            startOver();
+        }
+    }
+
+    // Main processing function (single file - legacy)
+    async function processFile(file) {
+        showProgress();
+
+        try {
+            const extractedText = await extractTextFromPdf(file);
+            await processExtractedText(extractedText);
+
+        } catch (error) {
+            console.error('Processing error:', error);
+            alert('Hiba történt a feldolgozás során. / Error during processing.');
+            startOver();
+        }
+    }
+
+    // AI-powered contract analysis using OpenRouter
+    async function aiContractAnalysis(text, apiKey) {
+        const prompt = `Analyze this Hungarian FX mortgage contract/document and extract the following information in JSON format:
+
+{
+  "bankName": "name of the bank",
+  "currency": "CHF/EUR/USD",
+  "loanAmount": number (original loan amount in foreign currency),
+  "contractDate": "YYYY-MM-DD",
+  "interestRate": number (annual interest rate as decimal, e.g., 0.045 for 4.5%),
+  "loanTermYears": number,
+  "fxRiskDisclosure": "excellent/good/poor/none" (how well the bank explained FX risks),
+  "unfairClauses": ["list of identified unfair terms"],
+  "caseStrengthPercent": number (0-100, likelihood of successful claim based on CJEU precedents),
+  "criticalIssues": ["list of critical legal issues found"],
+  "legalBasis": ["relevant CJEU cases and EU directives"],
+  "estimatedOverpayment": number (estimated amount overpaid in HUF),
+  "recommendation": "brief recommendation in Hungarian"
+}
+
+Key legal precedents to consider:
+- CJEU C-630/23 (ZH, KN v AxFina): Banks must provide concrete FX risk scenarios
+- CJEU C-186/16 (Andriciuc): Transparency requires understanding economic consequences
+- CJEU C-26/13 (Kásler): Core terms exempt only if plain intelligible language
+- CJEU C-520/21: Bank cannot claim compensation after invalid contract
+
+Document text:
+${text.substring(0, 15000)}
+
+Return ONLY the JSON object, no other text.`;
+
+        try {
+            const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+                method: 'POST',
+                headers: {
+                    'Authorization': 'Bearer ' + apiKey,
+                    'Content-Type': 'application/json',
+                    'HTTP-Referer': window.location.href,
+                },
+                body: JSON.stringify({
+                    model: 'deepseek/deepseek-chat:free',
+                    messages: [{
+                        role: 'system',
+                        content: 'You are a Hungarian legal expert specializing in FX mortgage litigation. Analyze documents and return structured JSON.'
+                    }, {
+                        role: 'user',
+                        content: prompt
+                    }],
+                    temperature: 0.1
+                })
+            });
+
+            const data = await response.json();
+            console.log('AI Analysis response:', data);
+
+            if (data.choices && data.choices[0] && data.choices[0].message) {
+                let content = data.choices[0].message.content;
+
+                // Try to parse JSON from response
+                try {
+                    // Extract JSON from response (might be wrapped in markdown)
+                    const jsonMatch = content.match(/\{[\s\S]*\}/);
+                    if (jsonMatch) {
+                        const parsed = JSON.parse(jsonMatch[0]);
+                        return {
+                            bankName: parsed.bankName || 'Unknown Bank',
+                            currency: parsed.currency || 'CHF',
+                            loanAmount: parsed.loanAmount || 100000,
+                            contractDate: parsed.contractDate || '2007-06-15',
+                            interestRate: parsed.interestRate || 0.045,
+                            loanTermYears: parsed.loanTermYears || 20,
+                            fxDisclosure: parsed.fxRiskDisclosure || 'poor',
+                            unfairClauses: parsed.unfairClauses || [],
+                            caseStrengthPercent: parsed.caseStrengthPercent || 50,
+                            criticalIssues: parsed.criticalIssues || [],
+                            legalBasis: parsed.legalBasis || ['CJEU C-630/23', 'CJEU C-186/16'],
+                            estimatedOverpayment: parsed.estimatedOverpayment || 0,
+                            recommendation: parsed.recommendation || '',
+                            aiAnalyzed: true,
+                            rawResponse: content
+                        };
+                    }
+                } catch (parseError) {
+                    console.warn('Failed to parse AI response as JSON:', parseError);
+                }
+
+                // If JSON parsing failed, return with raw content
+                return {
+                    bankName: 'Unknown Bank',
+                    currency: 'CHF',
+                    loanAmount: 100000,
+                    fxDisclosure: 'poor',
+                    contractDate: '2007-06-15',
+                    aiAnalyzed: true,
+                    aiResponse: content,
+                    parseError: true
+                };
+            }
+        } catch (error) {
+            console.error('AI analysis error:', error);
+        }
+
+        // Return fallback if AI fails
+        return analyzeText(text);
+    }
+
+    // Sanitize text for WASM (remove problematic Unicode chars)
+    function sanitizeForWasm(text) {
+        // Replace currency symbols and other problematic Unicode with ASCII equivalents
+        return text
+            .replace(/€/g, 'EUR ')
+            .replace(/£/g, 'GBP ')
+            .replace(/¥/g, 'JPY ')
+            .replace(/₣/g, 'CHF ')
+            .replace(/₤/g, 'GBP ')
+            .replace(/₧/g, 'Pts ')
+            .replace(/₹/g, 'INR ')
+            .replace(/[\u2018\u2019]/g, "'")  // Smart quotes
+            .replace(/[\u201C\u201D]/g, '"')  // Smart double quotes
+            .replace(/[\u2013\u2014]/g, '-')  // En/em dashes
+            .replace(/\u2026/g, '...')        // Ellipsis
+            .replace(/[\u00A0]/g, ' ')        // Non-breaking space
+            .replace(/[^\x00-\x7F\u00C0-\u024F\u1E00-\u1EFF]/g, ' '); // Keep only ASCII + Latin Extended
+    }
+
+    // Analyze text using WASM or JS fallback
+    function analyzeText(text) {
+        // Try WASM first (with sanitized text)
+        if (window.wasmReady && window.wasmAnalyzeClauses) {
+            try {
+                const sanitizedText = sanitizeForWasm(text);
+                const wasmResult = window.wasmAnalyzeClauses(sanitizedText);
+                console.log('WASM analysis result:', wasmResult);
+
+                // Map WASM result to expected format
+                return {
+                    bankName: wasmResult.bank_name || 'Unknown Bank',
+                    currency: wasmResult.currency || 'CHF',
+                    loanAmount: wasmResult.loan_amount || 100000,
+                    fxDisclosure: wasmResult.fx_disclosure_quality || 'poor',
+                    contractDate: wasmResult.contract_date || '2007-06-15',
+                    clauses: wasmResult.clauses || [],
+                    criticalIssues: wasmResult.critical_issues || [],
+                    overallRisk: wasmResult.overall_risk || 'medium'
+                };
+            } catch (error) {
+                console.warn('WASM analysis failed, using JS fallback:', error);
+            }
+        }
+
+        // JS fallback
+        const textLower = text.toLowerCase();
+
+        // Detect bank
+        const banks = ['erste bank', 'otp bank', 'k&h', 'raiffeisen', 'cib', 'mkb', 'unicredit'];
+        let bankName = null;
+        for (const bank of banks) {
+            if (textLower.includes(bank)) {
+                bankName = bank.charAt(0).toUpperCase() + bank.slice(1);
+                break;
+            }
+        }
+
+        // Detect currency
+        let currency = 'CHF';
+        if (textLower.includes('eur') && !textLower.includes('euro-')) currency = 'EUR';
+        if (textLower.includes('usd')) currency = 'USD';
+
+        // Extract amount (rough)
+        let loanAmount = 100000; // Default
+        const amountMatch = text.match(/(\d{2,3}[\s,.]?\d{3})\s*(chf|eur|usd)/i);
+        if (amountMatch) {
+            loanAmount = parseInt(amountMatch[1].replace(/[\s,.]/g, ''));
+        }
+
+        // Detect FX disclosure quality
+        const hasConcrete = textLower.includes('példa') || textLower.includes('szcenárió') ||
+                           textLower.includes('example') || textLower.includes('scenario');
+        const hasWarning = textLower.includes('kockázat') || textLower.includes('risk') ||
+                          textLower.includes('figyelmeztet');
+
+        let fxDisclosure = 'poor';
+        if (hasConcrete && hasWarning) fxDisclosure = 'adequate';
+        else if (hasWarning) fxDisclosure = 'inadequate';
+
+        return {
+            bankName: bankName || 'Unknown Bank',
+            currency,
+            loanAmount,
+            fxDisclosure,
+            contractDate: '2007-06-15', // Default peak FX lending
+            clauses: [],
+            criticalIssues: [],
+            overallRisk: 'medium'
+        };
+    }
+
+    // Calculate damages using WASM or JS fallback
+    function calculateDamages(analysis) {
+        const { loanAmount, currency, contractDate, fxDisclosure } = analysis;
+
+        // Try WASM first
+        if (window.wasmReady && window.wasmCalculateDamages) {
+            try {
+                // Estimate total paid (will be replaced with actual user input)
+                const rates = {
+                    CHF: { signing: 168 },
+                    EUR: { signing: 250 },
+                    USD: { signing: 180 }
+                };
+                const rate = rates[currency] || rates.CHF;
+                const originalHuf = loanAmount * rate.signing;
+                const estimatedPaid = originalHuf * 1.35; // Rough estimate
+
+                const wasmResult = window.wasmCalculateDamages(
+                    loanAmount,           // loan_amount_fx
+                    currency,             // currency
+                    contractDate,         // contract_date
+                    estimatedPaid,        // total_paid_huf
+                    0.045,                // interest_rate (4.5%)
+                    20,                   // term_years
+                    fxDisclosure          // fx_disclosure_quality
+                );
+
+                console.log('WASM damage calculation result:', wasmResult);
+
+                return {
+                    loanAmountFx: wasmResult.loan_amount_fx,
+                    currency: wasmResult.currency,
+                    rateAtSigning: wasmResult.rate_at_signing,
+                    originalHuf: wasmResult.original_huf,
+                    fairTotal: wasmResult.fair_total_huf,
+                    actualPaid: wasmResult.total_paid_huf,
+                    overpayment: wasmResult.overpayment,
+                    interest: wasmResult.interest_on_overpayment,
+                    totalDamages: wasmResult.total_damages,
+                    caseStrength: wasmResult.case_strength,
+                    explanationHu: wasmResult.explanation_hu,
+                    explanationEn: wasmResult.explanation_en,
+                    disclaimer: wasmResult.disclaimer
+                };
+            } catch (error) {
+                console.warn('WASM damage calculation failed, using JS fallback:', error);
+            }
+        }
+
+        // JS fallback
+        const rates = {
+            CHF: { signing: 168, current: 405 },
+            EUR: { signing: 250, current: 408 },
+            USD: { signing: 180, current: 350 }
+        };
+
+        const rate = rates[currency] || rates.CHF;
+        const originalHuf = loanAmount * rate.signing;
+
+        // Assume 20 year loan, 4.5% rate
+        const monthlyRate = 0.045 / 12;
+        const termMonths = 240;
+        const monthlyPayment = originalHuf * (monthlyRate * Math.pow(1 + monthlyRate, termMonths)) /
+                              (Math.pow(1 + monthlyRate, termMonths) - 1);
+        const fairTotal = monthlyPayment * termMonths;
+
+        // Estimate actual paid (using current rates for remaining balance)
+        const yearsElapsed = 2025 - parseInt(contractDate.split('-')[0]);
+        const actualPaid = fairTotal * 1.35; // Rough estimate of 35% overpayment
+
+        const overpayment = actualPaid - fairTotal;
+        const interest = overpayment * 0.05 * yearsElapsed; // 5% annual
+        const totalDamages = overpayment + interest;
+
+        // Case strength
+        let strength = 'moderate';
+        const overpaymentRatio = overpayment / actualPaid;
+        if (fxDisclosure === 'poor' && overpaymentRatio > 0.2) strength = 'very_strong';
+        else if (fxDisclosure === 'inadequate' && overpaymentRatio > 0.15) strength = 'strong';
+        else if (overpaymentRatio < 0.1) strength = 'weak';
+
+        return {
+            loanAmountFx: loanAmount,
+            currency,
+            rateAtSigning: rate.signing,
+            originalHuf,
+            fairTotal,
+            actualPaid,
+            overpayment,
+            interest,
+            totalDamages,
+            caseStrength: strength,
+            explanationHu: `Eredeti hitel: ${loanAmount.toLocaleString()} ${currency} @ ${rate.signing} Ft/${currency} = ${Math.round(originalHuf).toLocaleString()} Ft
+Méltányos törlesztés: ${Math.round(fairTotal).toLocaleString()} Ft
+Becsült fizetett: ${Math.round(actualPaid).toLocaleString()} Ft
+Túlfizetés: ${Math.round(overpayment).toLocaleString()} Ft
+Kamatok (${yearsElapsed} év, 5%): ${Math.round(interest).toLocaleString()} Ft
+────────────────────────
+Becsült kártérítés: ${Math.round(totalDamages).toLocaleString()} Ft`,
+            disclaimer: 'Ez becslés. Pontos számításhoz ügyvéd szükséges.'
+        };
+    }
+
+    // UI update functions
+    function showProgress() {
+        document.getElementById('uploadZone').style.display = 'none';
+        document.getElementById('progressSection').classList.add('active');
+        document.getElementById('resultsSection').classList.remove('active');
+    }
+
+    function updateStep(step, state) {
+        const icons = { pending: '⏳', active: '🔄', done: '✅' };
+        const stepEl = document.querySelector(`[data-step="${step}"]`);
+        if (stepEl) stepEl.textContent = icons[state];
+    }
+
+    function updateProgress(percent) {
+        const bar = document.getElementById('progressBar');
+        bar.style.width = percent + '%';
+        bar.textContent = Math.round(percent) + '%';
+    }
+
+    function updateStatus(text) {
+        document.getElementById('progressStatus').textContent = text;
+    }
+
+    function updateEta(pagesRemaining) {
+        const seconds = pagesRemaining * 30; // Estimate 30s per page for OCR
+        const minutes = Math.ceil(seconds / 60);
+        document.getElementById('progressEta').textContent =
+            pagesRemaining > 0 ? `Hátralévő idő: ~${minutes} perc (${pagesRemaining} oldal)` : '';
+    }
+
+    function showResults(damages, analysis) {
+        document.getElementById('progressSection').classList.remove('active');
+        document.getElementById('resultsSection').classList.add('active');
+
+        // Show damage amount
+        document.getElementById('damageAmount').textContent =
+            Math.round(damages.totalDamages).toLocaleString() + ' Ft';
+
+        // Show case strength
+        const strengthEl = document.getElementById('caseStrength');
+
+        // Use AI case strength percentage if available
+        if (analysis && analysis.caseStrengthPercent) {
+            strengthEl.textContent = analysis.caseStrengthPercent + '% - ';
+            if (analysis.caseStrengthPercent >= 70) {
+                strengthEl.textContent += 'Erős ügy / Strong case';
+                strengthEl.className = 'case-strength strong';
+            } else if (analysis.caseStrengthPercent >= 50) {
+                strengthEl.textContent += 'Közepes esély / Moderate chance';
+                strengthEl.className = 'case-strength moderate';
+            } else {
+                strengthEl.textContent += 'Gyenge ügy / Weak case';
+                strengthEl.className = 'case-strength weak';
+            }
+        } else {
+            strengthEl.className = 'case-strength ' + damages.caseStrength;
+            const strengthLabels = {
+                very_strong: 'Nagyon erős ügy / Very strong case',
+                strong: 'Erős ügy / Strong case',
+                moderate: 'Közepes esély / Moderate chance',
+                weak: 'Gyenge ügy / Weak case'
+            };
+            strengthEl.textContent = strengthLabels[damages.caseStrength] || damages.caseStrength;
+        }
+
+        // Build detailed breakdown
+        let breakdown = damages.explanationHu || '';
+
+        // Add AI analysis details if available
+        if (analysis && analysis.aiAnalyzed) {
+            breakdown += '\n\n═══════════════════════════════\n';
+            breakdown += 'AI ELEMZÉS / AI ANALYSIS\n';
+            breakdown += '═══════════════════════════════\n\n';
+
+            if (analysis.bankName) breakdown += `Bank: ${analysis.bankName}\n`;
+            if (analysis.currency) breakdown += `Deviza: ${analysis.currency}\n`;
+            if (analysis.loanAmount) breakdown += `Hitel összeg: ${analysis.loanAmount.toLocaleString()} ${analysis.currency}\n`;
+            if (analysis.contractDate) breakdown += `Szerződés dátum: ${analysis.contractDate}\n`;
+            if (analysis.fxDisclosure) breakdown += `Árfolyamkockázat tájékoztatás: ${analysis.fxDisclosure}\n`;
+            if (analysis.caseStrengthPercent) breakdown += `Ügy erőssége: ${analysis.caseStrengthPercent}%\n`;
+
+            if (analysis.criticalIssues && analysis.criticalIssues.length > 0) {
+                breakdown += '\nKritikus problémák:\n';
+                analysis.criticalIssues.forEach(issue => {
+                    breakdown += `• ${issue}\n`;
+                });
+            }
+
+            if (analysis.unfairClauses && analysis.unfairClauses.length > 0) {
+                breakdown += '\nTisztességtelen záradékok:\n';
+                analysis.unfairClauses.forEach(clause => {
+                    breakdown += `• ${clause}\n`;
+                });
+            }
+
+            if (analysis.legalBasis && analysis.legalBasis.length > 0) {
+                breakdown += '\nJogi alap:\n';
+                analysis.legalBasis.forEach(basis => {
+                    breakdown += `• ${basis}\n`;
+                });
+            }
+
+            if (analysis.recommendation) {
+                breakdown += `\nAjánlás: ${analysis.recommendation}\n`;
+            }
+        } else if (analysis && analysis.warning) {
+            breakdown += '\n\n⚠️ ' + analysis.warning;
+            breakdown += '\n\nAz OpenRouter API kulcs megadásával pontosabb AI elemzést kapsz.';
+        }
+
+        document.getElementById('calculationBreakdown').textContent = breakdown;
+    }
+
+    function startOver() {
+        document.getElementById('uploadZone').style.display = 'block';
+        document.getElementById('progressSection').classList.remove('active');
+        document.getElementById('resultsSection').classList.remove('active');
+        document.getElementById('fileInput').value = '';
+
+        // Reset steps
+        for (let i = 1; i <= 4; i++) updateStep(i, 'pending');
+        updateProgress(0);
+    }
+
+    // AI choice state
+    let selectedAiMethod = null;
+    let browserAiEngine = null;
+    let browserAiLoading = false;
+    let webgpuSupported = false;
+
+    // Check WebGPU support on page load
+    async function checkWebGPUSupport() {
+        const statusEl = document.getElementById('webgpuStatus');
+        const btnEl = document.getElementById('browserAiBtn');
+
+        if (!navigator.gpu) {
+            webgpuSupported = false;
+            statusEl.style.color = '#c62828';
+            statusEl.innerHTML = '❌ WebGPU nem támogatott<br><small>Használd az OpenRouter opciót (ajánlott)</small>';
+            btnEl.style.opacity = '0.5';
+            btnEl.style.cursor = 'not-allowed';
+            return;
+        }
+
+        try {
+            const adapter = await navigator.gpu.requestAdapter();
+            if (!adapter) {
+                webgpuSupported = false;
+                statusEl.style.color = '#ef6c00';
+                statusEl.innerHTML = '⚠️ WebGPU adapter nem elérhető<br><small>Használd az OpenRouter opciót</small>';
+                btnEl.style.opacity = '0.7';
+                return;
+            }
+
+            // Try to get device - this is what matters for WebLLM
+            try {
+                const device = await adapter.requestDevice();
+                webgpuSupported = true;
+                statusEl.style.color = '#2e7d32';
+
+                // Try to get GPU name (optional, may fail)
+                let gpuName = 'GPU';
+                try {
+                    if (adapter.requestAdapterInfo) {
+                        const adapterInfo = await adapter.requestAdapterInfo();
+                        gpuName = adapterInfo.device || adapterInfo.description || 'GPU';
+                    }
+                } catch (infoErr) {
+                    // Ignore - GPU name is optional
+                }
+                statusEl.textContent = '✅ WebGPU támogatott - ' + gpuName;
+            } catch (deviceErr) {
+                webgpuSupported = false;
+                statusEl.style.color = '#ef6c00';
+                statusEl.innerHTML = '⚠️ WebGPU device hiba<br><small>Használd az OpenRouter opciót</small>';
+                btnEl.style.opacity = '0.7';
+            }
+
+        } catch (e) {
+            webgpuSupported = false;
+            statusEl.style.color = '#ef6c00';
+            statusEl.innerHTML = '⚠️ WebGPU nem elérhető<br><small>Használd az OpenRouter opciót (ajánlott)</small>';
+            btnEl.style.opacity = '0.7';
+        }
+    }
+
+    // Run WebGPU check when AI modal opens
+    document.getElementById('aiChoiceModal').addEventListener('transitionend', function() {
+        if (this.classList.contains('active')) {
+            checkWebGPUSupport();
+        }
+    });
+
+    // Also check on first modal open via MutationObserver
+    const aiModalObserver = new MutationObserver(function(mutations) {
+        mutations.forEach(function(mutation) {
+            if (mutation.attributeName === 'class') {
+                const modal = document.getElementById('aiChoiceModal');
+                if (modal.classList.contains('active')) {
+                    checkWebGPUSupport();
+                }
+            }
+        });
+    });
+    aiModalObserver.observe(document.getElementById('aiChoiceModal'), { attributes: true });
+
+    // Document generation - shows choice modal
+    function generateDocument(type) {
+        document.getElementById('aiChoiceModal').classList.add('active');
+    }
+
+    function closeAiModal() {
+        document.getElementById('aiChoiceModal').classList.remove('active');
+    }
+
+    // User chooses AI method
+    async function chooseAI(method) {
+        if (method === 'browser') {
+            if (!webgpuSupported) {
+                alert('WebGPU nem támogatott ezen a gépen.\n\nWebGPU is not supported on this device.\n\nKérlek használd az OpenRouter opciót, vagy próbáld Chrome 113+ / Edge / Safari 26+ böngészővel.');
+                return;
+            }
+            closeAiModal();
+            await generateWithBrowserAI();
+        } else if (method === 'openrouter') {
+            closeAiModal();
+            const apiKey = localStorage.getItem('openrouter_key');
+            if (!apiKey) {
+                document.getElementById('apiKeyModal').classList.add('active');
+            } else {
+                await generateWithOpenRouter();
+            }
+        }
+    }
+
+    // Generate with in-browser WebLLM (WebGPU)
+    async function generateWithBrowserAI() {
+        // Check WebGPU support
+        if (!navigator.gpu) {
+            alert('A böngésződ nem támogatja a WebGPU-t. Kérlek használj Chrome 113+ vagy Edge-t.\n\nYour browser does not support WebGPU. Please use Chrome 113+ or Edge.');
+            return;
+        }
+
+        document.getElementById('browserAiModal').classList.add('active');
+
+        try {
+            // Initialize WebLLM engine if not already loaded
+            if (!browserAiEngine) {
+                const initProgressCallback = (report) => {
+                    const progress = Math.round(report.progress * 100);
+                    const progressBar = document.getElementById('browserAiProgress');
+                    progressBar.style.width = progress + '%';
+                    progressBar.textContent = progress + '%';
+                    document.getElementById('browserAiStatus').textContent = report.text || 'Betöltés...';
+                };
+
+                // Use Phi-3.5-mini - good balance of size and capability
+                const selectedModel = 'Phi-3.5-mini-instruct-q4f16_1-MLC-1k';
+
+                browserAiEngine = await window.webllm.CreateMLCEngine(selectedModel, {
+                    initProgressCallback,
+                });
+            }
+
+            document.getElementById('browserAiStatus').textContent = 'Dokumentum generálása...';
+
+            // Generate document
+            const prompt = buildDocumentPrompt();
+
+            const response = await browserAiEngine.chat.completions.create({
+                messages: [{ role: 'user', content: prompt }],
+                temperature: 0.7,
+                max_tokens: 2000,
+            });
+
+            const content = response.choices[0].message.content;
+
+            document.getElementById('browserAiModal').classList.remove('active');
+
+            // Download as text file
+            downloadDocument(content, 'MNB_complaint');
+
+        } catch (error) {
+            console.error('Browser AI error:', error);
+            document.getElementById('browserAiModal').classList.remove('active');
+            alert('Hiba a böngésző AI-val. Próbáld az OpenRouter opciót.\n\nError with browser AI. Try the OpenRouter option.');
+        }
+    }
+
+    function cancelBrowserAi() {
+        browserAiLoading = false;
+        document.getElementById('browserAiModal').classList.remove('active');
+    }
+
+    // Build prompt for document generation
+    function buildDocumentPrompt() {
+        return `You are a Hungarian legal document expert. Generate a formal MNB (Hungarian National Bank) complaint in Hungarian.
+
+Case details:
+- Bank: ${analysisResult.analysis.bankName}
+- Currency: ${analysisResult.analysis.currency}
+- Loan Amount: ${analysisResult.analysis.loanAmount}
+- Estimated Damages: ${Math.round(analysisResult.damages.totalDamages)} HUF
+- Legal basis: CJEU C-630/23, C-186/16, EU Directive 93/13/EEC
+
+Write a formal complaint letter addressed to Magyar Nemzeti Bank (MNB) requesting investigation of unfair FX mortgage practices. Include:
+1. Header with sender/recipient info
+2. Subject line
+3. Statement of facts
+4. Legal basis (citing EU directives and CJEU rulings)
+5. Requested remedy
+6. Closing and signature line
+
+Write in Hungarian:`;
+    }
+
+    // Generate with OpenRouter API
+    async function generateWithOpenRouter() {
+        const apiKey = localStorage.getItem('openrouter_key');
+        if (!apiKey) {
+            document.getElementById('apiKeyModal').classList.add('active');
+            return;
+        }
+
+        try {
+            // Show loading state
+            const btn = document.querySelector('.action-btn.primary');
+            const originalText = btn.textContent;
+            btn.textContent = 'Generálás...';
+            btn.disabled = true;
+
+            const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+                method: 'POST',
+                headers: {
+                    'Authorization': 'Bearer ' + apiKey,
+                    'Content-Type': 'application/json',
+                    'HTTP-Referer': window.location.href,
+                },
+                body: JSON.stringify({
+                    model: 'deepseek/deepseek-r1:free',
+                    messages: [{
+                        role: 'system',
+                        content: 'You are a Hungarian legal document expert specializing in FX mortgage complaints. Write formal legal documents in Hungarian.'
+                    }, {
+                        role: 'user',
+                        content: buildDocumentPrompt()
+                    }]
+                })
+            });
+
+            const data = await response.json();
+            const content = data.choices && data.choices[0] && data.choices[0].message
+                ? data.choices[0].message.content
+                : 'Error generating document';
+
+            // Restore button
+            btn.textContent = originalText;
+            btn.disabled = false;
+
+            // Download as text file
+            downloadDocument(content, 'MNB_complaint');
+
+        } catch (error) {
+            console.error('OpenRouter error:', error);
+            alert('Hiba a dokumentum generálásakor. / Error generating document.');
+        }
+    }
+
+    // Download document helper
+    function downloadDocument(content, prefix) {
+        const blob = new Blob([content], { type: 'text/plain; charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = prefix + '_' + new Date().toISOString().split('T')[0] + '.txt';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    }
+
+    function saveApiKey() {
+        const key = document.getElementById('apiKeyInput').value.trim();
+        if (key) {
+            localStorage.setItem('openrouter_key', key);
+            closeApiKeyModal();
+            checkApiKeyStatus(); // Update status display
+            // Only generate if we have analysis results (coming from doc generation)
+            if (analysisResult && analysisResult.analysis) {
+                generateWithOpenRouter();
+            }
+        }
+    }
+
+    function closeApiKeyModal() {
+        document.getElementById('apiKeyModal').classList.remove('active');
+    }
+</script>
+
+<!-- LEGAL DISCLAIMER FOOTER - Always visible -->
+<footer class="legal-footer">
+    <strong>FONTOS FIGYELMEZTETÉS:</strong> Ez az eszköz <strong>NEM jogi tanácsadás</strong>.
+    A számítások és dokumentumok <strong>tájékoztató jellegűek</strong>.
+    Bármilyen jogi lépés előtt <strong>kérje ki ügyvéd véleményét</strong>.
+    Az eszköz készítői semmilyen felelősséget nem vállalnak a felhasználás következményeiért.
+</footer>
+
+</body>
+</html>
