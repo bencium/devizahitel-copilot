@@ -115,7 +115,7 @@ This system has been completely transformed from a hardcoded demo into a **produ
 - **💰 Financial Calculator**: Case-specific damage calculations (no hardcoded values!)
 - **📄 Legal Document Generation**: Personalized complaints, PBT submissions, lawyer letters
 - **🌐 Bilingual Support**: Complete Hungarian and English language processing
-- **🔒 Privacy-First**: Local deployment, your documents never leave your machine
+- **🔒 Privacy-First**: OCR uses Mistral (cloud) for scanned pages; analysis receives only anonymized text
 
 ## 🏗️ System Architecture
 
@@ -140,6 +140,32 @@ Hungarian FX Mortgage Legal Research System
 │   └── Chroma           # Vector similarity search
 └── 🌐 Dynamic Web Interface # AI-powered UI
 ```
+
+## 📤 Browser Uploader + Privacy (EN / HU)
+
+### 🇬🇧 English
+
+**What users should know (browser-only queue):**
+- **Local queue**: Files are stored in your browser (IndexedDB) so you can add from multiple folders over time.
+- **Explicit approval**: OCR does **not** start until you check the approval box and click **Start OCR**.
+- **Cloud OCR only**: **Scanned pages are uploaded to Mistral OCR** for text extraction. This is the only step where page images leave your device.
+- **Local PII scrub**: PII detection + anonymization happens **locally in the browser** (human‑in‑the‑loop).
+- **Masked analysis only**: Only **anonymized text** is sent to Mistral for legal analysis. Raw text is never sent.
+- **Confirmation required**: The “Continue with Analysis” button stays disabled until you confirm you reviewed anonymization.
+- **Supported formats**: PDF, TXT, EML, MSG, HTML/HTM.
+- **Clear local queue**: Click **New Files** or clear site data in your browser to remove stored files.
+
+### 🇭🇺 Magyar
+
+**Amit a felhasználónak tudnia kell (böngészős sor):**
+- **Helyi várólista**: A fájlok a böngészőben (IndexedDB) tárolódnak, így több mappából is hozzáadhatók később.
+- **Kifejezett jóváhagyás**: Az OCR **nem indul el**, amíg be nem jelölöd a jóváhagyást és rá nem kattintasz az **OCR indítása** gombra.
+- **Felhős OCR**: **A szkennelt oldalak a Mistral OCR-hez kerülnek** szövegkinyerésre. Ez az egyetlen lépés, amikor az oldalképek elhagyják az eszközt.
+- **Helyi PII‑szűrés**: A személyes adatok felismerése és anonimizálása **helyben, a böngészőben** történik (ember a folyamatban).
+- **Csak anonimizált elemzés**: Az AI‑elemzéshez **csak anonimizált szöveg** kerül elküldésre, nyers szöveg nem.
+- **Megerősítés kötelező**: A „Continue with Analysis” gomb csak az anonimizálás ellenőrzése után aktív.
+- **Támogatott formátumok**: PDF, TXT, EML, MSG, HTML/HTM.
+- **Helyi sor törlése**: Kattints a **New Files** gombra, vagy töröld a webhelyadatokat a böngésződben.
 
 ## 💾 Database Schema
 

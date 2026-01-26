@@ -567,7 +567,7 @@
             <p>FX Mortgage Analysis Tool</p>
             <div class="privacy-badge">
                 <span>🔒</span>
-                <span>Your personal data never leaves the browser</span>
+                <span>Only anonymized text is sent to AI analysis</span>
             </div>
 
             <!-- Mode Toggle -->
@@ -586,6 +586,10 @@
             <h2>Töltsd fel a dokumentumokat</h2>
             <p>Szerződések, levelek, emailek (PDF, TXT, EML)</p>
             <p style="font-size: 0.85rem; color: #666;">Több fájlt is választhatsz / You can select multiple files</p>
+            <p style="font-size: 0.85rem; color: #666; margin-top: 6px;">
+                Biztonságos első lépés: a fájlok a böngésződben maradnak, és semmi nem indul el a jóváhagyásod nélkül.
+                <br><small>Safe first step: files stay in your browser and nothing starts without your approval.</small>
+            </p>
             <button class="upload-btn" onclick="document.getElementById('fileInput').click()">
                 Válassz fájlokat / Choose Files
             </button>
@@ -593,11 +597,21 @@
 
             <!-- File list preview -->
             <div id="fileList" style="margin-top: 16px; text-align: left; display: none;">
-                <h4 style="margin-bottom: 8px;">Kiválasztott fájlok:</h4>
+                <h4 style="margin-bottom: 8px;">Várakozó fájlok / Queued files:</h4>
+                <p style="font-size: 0.85rem; color: #666; margin-bottom: 8px;">
+                    Több mappából is hozzáadhatsz fájlokat, akár később is. Különböző formátumok eltérő időt vehetnek igénybe.
+                    <br><small>You can add more from different folders later. Different formats may take different time.</small>
+                </p>
                 <ul id="fileListItems" style="list-style: none; padding: 0;"></ul>
-                <button class="upload-btn" style="margin-top: 12px; background: var(--success);" onclick="processAllFiles()">
-                    Elemzés indítása / Start Analysis
-                </button>
+                <div style="margin-top: 12px; display: flex; flex-direction: column; gap: 8px;">
+                    <label style="display: flex; align-items: center; gap: 8px; font-size: 0.85rem;">
+                        <input type="checkbox" id="ocrApproval" onchange="updateStartButtonState()">
+                        Elfogadom, hogy az OCR csak jóváhagyás után indul / I approve starting OCR
+                    </label>
+                    <button class="upload-btn" id="startOcrBtn" style="background: var(--success);" onclick="processAllFiles()" disabled>
+                        OCR indítása / Start OCR
+                    </button>
+                </div>
             </div>
 
             <!-- API Key setup for Mistral AI -->
@@ -655,10 +669,10 @@
             <div class="privacy-info">
                 <h4><span>ℹ️</span> Privacy / Adatvédelem</h4>
                 <ul>
-                    <li>🔒 PDF files never leave your browser</li>
-                    <li>🔒 Text extraction happens locally (pdf.js)</li>
-                    <li>☁️ Extracted text sent to Mistral AI for analysis</li>
-                    <li>🔒 Your personal data never leaves the browser</li>
+                    <li>🔒 A fájlok a böngészőben maradnak a jóváhagyásig</li>
+                    <li>☁️ Szkennelt oldalak Mistral OCR-hez kerülnek</li>
+                    <li>🔒 Csak anonimizált szöveg megy az AI elemzésre</li>
+                    <li>🔒 Személyes adatok maszkolva maradnak</li>
                 </ul>
             </div>
         </div>
@@ -685,12 +699,20 @@
                     <h4 style="margin-bottom: 8px; color: #f57c00;">Personal Data Detected (PII)</h4>
                     <p style="font-size: 0.85rem; color: #666; margin-bottom: 12px;">
                         The following personal data was detected. Review and edit below before sending to AI.
-                        <br><small>Your personal data never leaves the browser - only anonymized text is sent to Mistral AI.</small>
+                        <br><small>Only anonymized text is sent to Mistral for analysis. OCR images are processed by Mistral OCR.</small>
                     </p>
                     <div id="piiList" style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px;"></div>
                     <button class="action-btn secondary" onclick="anonymizeAllPii()" style="padding: 8px 16px; font-size: 0.85rem;">
                         Anonymize All Detected PII
                     </button>
+                </div>
+
+                <div style="margin: 12px 0; padding: 12px; background: #e8f5e9; border-radius: 8px; border: 1px solid #c8e6c9;">
+                    <label style="display: flex; align-items: center; gap: 8px; font-size: 0.9rem;">
+                        <input type="checkbox" id="piiConfirmCheckbox" onchange="updateContinueButtonState()">
+                        Megerősítem, hogy az anonimizálást ellenőriztem.
+                        <br><small>I confirm that anonymization has been reviewed.</small>
+                    </label>
                 </div>
 
                 <label style="display: block; margin-bottom: 8px; font-weight: 500;">
@@ -707,7 +729,7 @@
                     margin-bottom: 16px;
                 "></textarea>
                 <div class="action-buttons">
-                    <button class="action-btn primary" onclick="continueWithAnalysis()">
+                    <button class="action-btn primary" id="continueAnalysisBtn" onclick="continueWithAnalysis()" disabled>
                         Continue with Analysis
                     </button>
                     <button class="action-btn secondary" onclick="startOver()">
@@ -846,18 +868,126 @@
         }
     }
 
-    // File upload handling
-    function handleFileSelect(event) {
-        const file = event.target.files[0];
-        if (file && file.type === 'application/pdf') {
-            processFile(file);
-        } else {
-            alert('Kérlek PDF fájlt válassz! / Please select a PDF file.');
+    // File queue + local storage (IndexedDB)
+    const DB_NAME = 'devizahitel_uploader';
+    const DB_VERSION = 1;
+    const DB_STORE = 'files';
+    let selectedFiles = [];
+    let isProcessingQueue = false;
+    let totalFilesInRun = 0;
+    let currentFileIndex = 0;
+
+    function getFileId(file) {
+        return `${file.name}::${file.size}::${file.lastModified}`;
+    }
+
+    function isSupportedFile(file) {
+        const name = (file.name || '').toLowerCase();
+        const type = (file.type || '').toLowerCase();
+        const supportedExt = ['.pdf', '.txt', '.eml', '.msg', '.html', '.htm'];
+        return supportedExt.some(ext => name.endsWith(ext)) ||
+               type === 'application/pdf' ||
+               type === 'text/plain' ||
+               type === 'text/html';
+    }
+
+    function openFileDb() {
+        return new Promise((resolve, reject) => {
+            if (!('indexedDB' in window)) {
+                reject(new Error('IndexedDB not supported'));
+                return;
+            }
+            const request = indexedDB.open(DB_NAME, DB_VERSION);
+            request.onupgradeneeded = (event) => {
+                const db = event.target.result;
+                if (!db.objectStoreNames.contains(DB_STORE)) {
+                    db.createObjectStore(DB_STORE, { keyPath: 'id' });
+                }
+            };
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        });
+    }
+
+    async function saveFileToDb(file, id) {
+        try {
+            const db = await openFileDb();
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction(DB_STORE, 'readwrite');
+                const store = tx.objectStore(DB_STORE);
+                store.put({
+                    id,
+                    name: file.name,
+                    type: file.type,
+                    size: file.size,
+                    lastModified: file.lastModified,
+                    blob: file,
+                    addedAt: Date.now()
+                });
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error);
+            });
+        } catch (error) {
+            console.warn('IndexedDB save failed:', error.message);
         }
     }
 
-    // Selected files storage
-    let selectedFiles = [];
+    async function removeFileFromDb(id) {
+        try {
+            const db = await openFileDb();
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction(DB_STORE, 'readwrite');
+                const store = tx.objectStore(DB_STORE);
+                store.delete(id);
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error);
+            });
+        } catch (error) {
+            console.warn('IndexedDB remove failed:', error.message);
+        }
+    }
+
+    async function clearFileDb() {
+        try {
+            const db = await openFileDb();
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction(DB_STORE, 'readwrite');
+                const store = tx.objectStore(DB_STORE);
+                store.clear();
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error);
+            });
+        } catch (error) {
+            console.warn('IndexedDB clear failed:', error.message);
+        }
+    }
+
+    async function loadFilesFromDb() {
+        try {
+            const db = await openFileDb();
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction(DB_STORE, 'readonly');
+                const store = tx.objectStore(DB_STORE);
+                const req = store.getAll();
+                req.onsuccess = () => {
+                    const items = req.result || [];
+                    const entries = items.map(item => ({
+                        id: item.id,
+                        file: new File([item.blob], item.name, {
+                            type: item.type,
+                            lastModified: item.lastModified
+                        }),
+                        status: 'queued'
+                    }));
+                    resolve(entries);
+                };
+                req.onerror = () => reject(req.error);
+            });
+        } catch (error) {
+            console.warn('IndexedDB load failed:', error.message);
+            return [];
+        }
+    }
 
     // Check API key status on page load
     function checkApiKeyStatus() {
@@ -886,12 +1016,11 @@
     }
 
     // Handle file selection
-    function handleFileSelect(event) {
+    async function handleFileSelect(event) {
         const files = Array.from(event.target.files);
         if (files.length === 0) return;
-
-        selectedFiles = files;
-        updateFileList();
+        await addFilesToQueue(files);
+        event.target.value = '';
     }
 
     // Update file list display
@@ -905,12 +1034,126 @@
         }
 
         listEl.style.display = 'block';
-        itemsEl.innerHTML = selectedFiles.map((file, i) =>
-            `<li style="padding: 8px; background: #f5f5f5; margin-bottom: 4px; border-radius: 4px;">
-                📄 ${file.name} (${(file.size / 1024).toFixed(1)} KB)
-            </li>`
-        ).join('');
+        itemsEl.textContent = '';
+
+        selectedFiles.forEach((entry) => {
+            const file = entry.file;
+            const li = document.createElement('li');
+            li.dataset.fileId = entry.id;
+            li.style.cssText = 'padding: 8px; background: #f5f5f5; margin-bottom: 6px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; gap: 8px;';
+
+            const left = document.createElement('div');
+            left.style.cssText = 'display: flex; align-items: center; gap: 8px; min-width: 0;';
+
+            const status = document.createElement('span');
+            status.textContent = getQueueStatusIcon(entry.status);
+
+            const name = document.createElement('span');
+            name.textContent = file.name;
+            name.style.cssText = 'font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;';
+
+            left.appendChild(status);
+            left.appendChild(name);
+
+            const right = document.createElement('div');
+            right.style.cssText = 'display: flex; align-items: center; gap: 8px; font-size: 0.85rem; color: #666;';
+
+            const meta = document.createElement('span');
+            meta.textContent = `${(file.size / 1024).toFixed(1)} KB`;
+
+            const statusLabel = document.createElement('span');
+            statusLabel.textContent = getQueueStatusLabel(entry.status);
+
+            const removeBtn = document.createElement('button');
+            removeBtn.textContent = 'Eltávolítás';
+            removeBtn.style.cssText = 'border: none; background: #ef5350; color: white; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 0.8rem;';
+            removeBtn.disabled = isProcessingQueue;
+            removeBtn.onclick = () => removeFileFromQueue(entry.id);
+
+            right.appendChild(meta);
+            right.appendChild(statusLabel);
+            right.appendChild(removeBtn);
+
+            li.appendChild(left);
+            li.appendChild(right);
+            itemsEl.appendChild(li);
+        });
     }
+
+    function getQueueStatusIcon(status) {
+        const icons = { queued: '⏳', processing: '🔄', done: '✅', error: '❌' };
+        return icons[status] || '⏳';
+    }
+
+    function getQueueStatusLabel(status) {
+        const labels = {
+            queued: 'Várakozik / Queued',
+            processing: 'Feldolgozás / Processing',
+            done: 'Kész / Done',
+            error: 'Hiba / Error'
+        };
+        return labels[status] || 'Várakozik / Queued';
+    }
+
+    async function addFilesToQueue(files) {
+        if (isProcessingQueue) {
+            alert('Feldolgozás folyamatban. Kérlek várj a hozzáadással. / Processing in progress, please wait.');
+            return;
+        }
+        const unsupported = [];
+        for (const file of files) {
+            if (!isSupportedFile(file)) {
+                unsupported.push(file.name);
+                continue;
+            }
+            const id = getFileId(file);
+            if (selectedFiles.some(entry => entry.id === id)) continue;
+            selectedFiles.push({ id, file, status: 'queued' });
+            await saveFileToDb(file, id);
+        }
+
+        if (unsupported.length > 0) {
+            alert(`Nem támogatott fájlok / Unsupported files: ${unsupported.join(', ')}`);
+        }
+
+        updateFileList();
+        updateStartButtonState();
+    }
+
+    async function removeFileFromQueue(id) {
+        selectedFiles = selectedFiles.filter(entry => entry.id !== id);
+        await removeFileFromDb(id);
+        updateFileList();
+        updateStartButtonState();
+    }
+
+    async function clearQueue() {
+        selectedFiles = [];
+        await clearFileDb();
+        updateFileList();
+        updateStartButtonState();
+    }
+
+    function updateStartButtonState() {
+        const approval = document.getElementById('ocrApproval');
+        const startBtn = document.getElementById('startOcrBtn');
+        if (!approval || !startBtn) return;
+        startBtn.disabled = isProcessingQueue || selectedFiles.length === 0 || !approval.checked;
+    }
+
+    function updateContinueButtonState() {
+        const confirmCheckbox = document.getElementById('piiConfirmCheckbox');
+        const continueBtn = document.getElementById('continueAnalysisBtn');
+        if (!confirmCheckbox || !continueBtn) return;
+        continueBtn.disabled = !confirmCheckbox.checked;
+    }
+
+    async function initFileQueue() {
+        selectedFiles = await loadFilesFromDb();
+        updateFileList();
+        updateStartButtonState();
+    }
+    initFileQueue();
 
     // Store extracted text globally for review
     let pendingExtractedText = '';
@@ -922,14 +1165,29 @@
             alert('Válassz fájlokat először! / Select files first!');
             return;
         }
+        const approval = document.getElementById('ocrApproval');
+        if (!approval || !approval.checked) {
+            alert('Kérlek hagyd jóvá az OCR indítását. / Please approve starting OCR.');
+            return;
+        }
+        if (isProcessingQueue) return;
 
         let combinedText = '';
         processedFilesInfo = [];
+        totalFilesInRun = selectedFiles.length;
+        currentFileIndex = 0;
+        isProcessingQueue = true;
+        updateStartButtonState();
 
         showProgress();
+        updateProgress(0);
 
         for (let i = 0; i < selectedFiles.length; i++) {
-            const file = selectedFiles[i];
+            currentFileIndex = i;
+            const entry = selectedFiles[i];
+            const file = entry.file;
+            entry.status = 'processing';
+            updateFileList();
             updateStatus(`Fájl ${i+1}/${selectedFiles.length}: ${file.name}`);
 
             const startTime = Date.now();
@@ -945,7 +1203,7 @@
             };
 
             try {
-                const text = await extractTextFromFile(file);
+                const text = await extractTextFromFile(file, i, totalFilesInRun);
                 const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
 
                 fileInfo.status = 'success';
@@ -959,20 +1217,25 @@
                 }
 
                 combinedText += `\n\n=== ${file.name} ===\n\n` + text;
+                entry.status = 'done';
             } catch (err) {
                 console.error(`Error processing ${file.name}:`, err);
                 fileInfo.status = 'error';
                 fileInfo.error = err.message;
                 combinedText += `\n\n=== ${file.name} ===\n\n[HIBA: ${err.message}]\n\n`;
+                entry.status = 'error';
             }
 
             processedFilesInfo.push(fileInfo);
+            updateFileList();
         }
 
         // Show text review section with file list
         pendingExtractedText = combinedText;
         showTextReview(combinedText);
         displayProcessedFiles();
+        isProcessingQueue = false;
+        updateStartButtonState();
     }
 
     // Display processed files list
@@ -1012,11 +1275,22 @@
         // Put text in textarea
         const textarea = document.getElementById('extractedTextArea');
         textarea.value = text;
+        textarea.oninput = () => {
+            const confirmCheckbox = document.getElementById('piiConfirmCheckbox');
+            if (confirmCheckbox && confirmCheckbox.checked) {
+                confirmCheckbox.checked = false;
+                updateContinueButtonState();
+            }
+        };
 
         // Analyze text quality
         analyzeTextQuality(text);
 
-        // Detect and display PII (async - uses Presidio API with regex fallback)
+        const confirmCheckbox = document.getElementById('piiConfirmCheckbox');
+        if (confirmCheckbox) confirmCheckbox.checked = false;
+        updateContinueButtonState();
+
+        // Detect and display PII (local only)
         const piiSection = document.getElementById('piiSection');
         piiSection.style.opacity = '0.5';
         const piiList = document.getElementById('piiList');
@@ -1136,34 +1410,6 @@
     // Detected PII storage
     let detectedPii = [];
 
-    // Detect PII using Presidio API (with regex fallback)
-    async function detectPiiWithPresidio(text) {
-        try {
-            const response = await fetch('/api/anonymize', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ text: text, action: 'analyze' })
-            });
-
-            if (!response.ok) throw new Error('API error');
-
-            const data = await response.json();
-            console.log('Presidio detected:', data.entity_count, 'entities');
-
-            // Map Presidio entities to our format
-            return data.entities.map(e => ({
-                type: e.type,
-                value: e.text,
-                label: e.type.replace(/_/g, ' ').replace('HU ', ''),
-                replacement: '[' + e.type.replace('HU_', '') + ']',
-                score: e.score
-            }));
-        } catch (error) {
-            console.log('Presidio API unavailable, using regex fallback:', error.message);
-            return detectPiiRegex(text);
-        }
-    }
-
     // Detect PII using regex patterns (fallback)
     function detectPiiRegex(text) {
         const results = [];
@@ -1188,10 +1434,18 @@
         return results;
     }
 
-    // Detect PII in text (async wrapper)
+    // Detect PII in text (local only)
     async function detectPii(text) {
-        detectedPii = await detectPiiWithPresidio(text);
+        detectedPii = detectPiiRegex(text);
         return detectedPii;
+    }
+
+    function applyLocalAnonymization(text) {
+        let anonymized = text;
+        for (const config of Object.values(PII_PATTERNS)) {
+            anonymized = anonymized.replace(config.pattern, config.replacement);
+        }
+        return anonymized;
     }
 
     // Display detected PII
@@ -1233,7 +1487,7 @@
         displayPii(newPii);
     }
 
-    // Anonymize all detected PII (tries Presidio API first)
+    // Anonymize all detected PII (local only)
     async function anonymizeAllPii() {
         const textarea = document.getElementById('extractedTextArea');
         const text = textarea.value;
@@ -1244,30 +1498,8 @@
         btn.textContent = 'Anonymizing...';
         btn.disabled = true;
 
-        try {
-            // Try Presidio API for better anonymization
-            const response = await fetch('/api/anonymize', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ text: text, action: 'anonymize' })
-            });
-
-            if (response.ok) {
-                const data = await response.json();
-                textarea.value = data.anonymized_text;
-                console.log('Presidio anonymized:', data.entity_count, 'entities');
-            } else {
-                throw new Error('API error');
-            }
-        } catch (error) {
-            console.log('Presidio API unavailable, using local anonymization:', error.message);
-            // Fallback to local replacement
-            let anonymizedText = text;
-            for (const pii of detectedPii) {
-                anonymizedText = anonymizedText.split(pii.value).join(pii.replacement);
-            }
-            textarea.value = anonymizedText;
-        }
+        const anonymizedText = applyLocalAnonymization(text);
+        textarea.value = anonymizedText;
 
         // Restore button
         btn.textContent = originalText;
@@ -1276,6 +1508,7 @@
         // Re-detect PII after anonymization
         const newPii = await detectPii(textarea.value);
         displayPii(newPii);
+        updateContinueButtonState();
     }
 
     // Continue with analysis after text review
@@ -1287,32 +1520,51 @@
             alert('Nincs szöveg az elemzéshez! / No text for analysis!');
             return;
         }
+        const confirmCheckbox = document.getElementById('piiConfirmCheckbox');
+        if (!confirmCheckbox || !confirmCheckbox.checked) {
+            alert('Kérlek erősítsd meg az anonimizálást. / Please confirm anonymization.');
+            return;
+        }
+
+        const anonymizedText = applyLocalAnonymization(text);
+        textarea.value = anonymizedText;
+        const remainingPii = detectPiiRegex(anonymizedText);
+        if (remainingPii.length > 0) {
+            textarea.value = anonymizedText;
+            displayPii(remainingPii);
+            alert('Még találtunk személyes adatokat. Ellenőrizd és próbáld újra. / PII still detected. Please review and try again.');
+            return;
+        }
 
         // Hide review section, show progress
         document.getElementById('textReviewSection').classList.remove('active');
         document.getElementById('progressSection').classList.add('active');
 
         // Continue with analysis
-        await processExtractedText(text);
+        await processExtractedText(anonymizedText);
     }
 
     // Extract text from a single file
-    async function extractTextFromFile(file) {
+    async function extractTextFromFile(file, fileIndex, totalFiles) {
         if (file.type === 'application/pdf' || file.name.endsWith('.pdf')) {
-            return await extractTextFromPdf(file);
+            return await extractTextFromPdf(file, fileIndex, totalFiles);
         } else if (file.type === 'text/plain' || file.name.endsWith('.txt')) {
+            updateOverallProgress(fileIndex, totalFiles, 100);
             return await file.text();
         } else if (file.name.endsWith('.eml') || file.name.endsWith('.msg')) {
             // Basic email text extraction
+            updateOverallProgress(fileIndex, totalFiles, 100);
             const text = await file.text();
             return text;
         } else if (file.type === 'text/html' || file.name.endsWith('.html') || file.name.endsWith('.htm')) {
+            updateOverallProgress(fileIndex, totalFiles, 100);
             const text = await file.text();
             // Strip HTML tags
             const div = document.createElement('div');
             div.innerHTML = text;
             return div.textContent || div.innerText || '';
         }
+        updateOverallProgress(fileIndex, totalFiles, 100);
         return await file.text();
     }
 
@@ -1330,8 +1582,7 @@
         uploadZone.classList.remove('drag-over');
         const files = Array.from(e.dataTransfer.files);
         if (files.length > 0) {
-            selectedFiles = files;
-            updateFileList();
+            addFilesToQueue(files);
         }
     });
 
@@ -1414,7 +1665,7 @@
     }
 
     // Extract text from PDF file
-    async function extractTextFromPdf(file) {
+    async function extractTextFromPdf(file, fileIndex, totalFiles) {
         let extractedText = '';
 
         updateStep(1, 'active');
@@ -1430,7 +1681,8 @@
         let ocrNeeded = false;
 
         for (let i = 1; i <= totalPages; i++) {
-            updateProgress((i / totalPages) * 50);
+            const fileProgress = (i / totalPages) * 100;
+            updateOverallProgress(fileIndex, totalFiles, fileProgress);
             updateStatus(`Oldal ${i}/${totalPages} feldolgozása...`);
             updateEta(totalPages - i);
 
@@ -1538,8 +1790,9 @@
         showProgress();
 
         try {
-            const extractedText = await extractTextFromPdf(file);
-            await processExtractedText(extractedText);
+            const extractedText = await extractTextFromPdf(file, 0, 1);
+            const anonymizedText = applyLocalAnonymization(extractedText);
+            await processExtractedText(anonymizedText);
 
         } catch (error) {
             console.error('Processing error:', error);
@@ -1783,6 +2036,16 @@ Becsült kártérítés: ${Math.round(totalDamages).toLocaleString()} Ft`,
         bar.textContent = Math.round(percent) + '%';
     }
 
+    function updateOverallProgress(fileIndex, totalFiles, filePercent) {
+        if (!totalFiles || totalFiles <= 1) {
+            updateProgress(filePercent);
+            return;
+        }
+        const perFile = 100 / totalFiles;
+        const overall = (fileIndex * perFile) + (filePercent * perFile / 100);
+        updateProgress(Math.min(100, overall));
+    }
+
     function updateStatus(text) {
         document.getElementById('progressStatus').textContent = text;
     }
@@ -1884,8 +2147,15 @@ Becsült kártérítés: ${Math.round(totalDamages).toLocaleString()} Ft`,
         document.getElementById('resultsSection').classList.remove('active');
         document.getElementById('fileInput').value = '';
         document.getElementById('fileList').style.display = 'none';
-        selectedFiles = [];
+        clearQueue();
         pendingExtractedText = '';
+        isProcessingQueue = false;
+        const approval = document.getElementById('ocrApproval');
+        if (approval) approval.checked = false;
+        const confirmCheckbox = document.getElementById('piiConfirmCheckbox');
+        if (confirmCheckbox) confirmCheckbox.checked = false;
+        updateStartButtonState();
+        updateContinueButtonState();
 
         // Reset steps
         for (let i = 1; i <= 4; i++) updateStep(i, 'pending');
