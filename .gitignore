@@ -137,6 +137,7 @@ ocr_output/
 # Allow specific public documentation
 !README.md
 !SETUP.md
+!PROGRESS.md
 !SEC/*.md
 !Precedents/*.md
 !Precedents/*.csv
