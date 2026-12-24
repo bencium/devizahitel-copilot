@@ -1,0 +1,10 @@
+{
+  "name": "Devizahitel Copilot",
+  "short_name": "Devizahitel",
+  "description": "100%-ban helyben futó magyar devizahitel-dokumentum elemző és nyomtatvány-előkészítő.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#faf7f2",
+  "theme_color": "#1a47c4",
+  "lang": "hu"
+}

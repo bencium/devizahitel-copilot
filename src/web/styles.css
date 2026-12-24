@@ -1,0 +1,56 @@
+@import "tailwindcss";
+
+:root {
+  --paper: #faf7f2;
+  --sand: #f3ede2;
+  --sky: #edf3ff;
+  --sage: #ecf7f1;
+  --cobalt: #1a47c4;
+  --ink: #14171f;
+  --ink-soft: #555e70;
+  --vermilion: #d94326;
+  --gold: #e4a11b;
+  --emerald: #0f8a5f;
+}
+
+body {
+  background-color: var(--paper);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+/* Soft elevation & zero 1px outlines/borders everywhere */
+input,
+select,
+textarea,
+button {
+  border: none;
+  outline: none;
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+button:focus-visible,
+a:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(26, 71, 196, 0.22);
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only-doc {
+    white-space: pre-wrap;
+    font-family: "Times New Roman", Georgia, serif;
+    font-size: 11pt;
+    line-height: 1.45;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
+}
